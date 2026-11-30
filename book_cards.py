@@ -216,7 +216,7 @@ _group_chat_last = {}
 async def _send_book_to_group(message, sc, lang, idx, bk):
     """Копирует файл из канала в группу. Если не вышло — отправляет карточку со ссылкой."""
     url = bk.get("url", "")
-    name = bk["file_name"].replace(".pdf", "").replace(".djvu", "").replace("_", " ")
+    name = os.path.splitext(bk["file_name"])[0].replace("_", " ")
     m = re.search(r"/(\d+)$", url)
     cover_id = bk.get("photo_message_id")
     if m and cover_id:

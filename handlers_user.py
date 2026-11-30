@@ -238,7 +238,7 @@ async def go_lang(callback: types.CallbackQuery):
 async def open_subjects(callback: types.CallbackQuery):
     """Старая кнопка из прежних версий меню — теперь просто открывает каталог."""
     await callback.answer()
-    await send_catalog(callback.message)
+    await send_catalog(callback.message, user_id=callback.from_user.id)
 
 
 # =========================

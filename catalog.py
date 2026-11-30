@@ -12,7 +12,8 @@ from aiogram.types import InlineKeyboardMarkup
 from books import BOOKS_DB, _DYN_NAMES, _load_sort_overrides, _save_sort_overrides, save_books_db
 from core import ADMIN_ID, BASE_DIR, bot, logger
 from series import inherit_series_covers, normalize_existing_catalog, propagate_series_covers
-from subjects import SUBJECTS, SUBJECT_NAMES
+from subjects import SUBJECTS, SUBJECT_NAMES, subject_title
+from texts import user_lang
 from top5 import _top5_codes
 from uploads import LANG_LABELS
 from keyboards import menu_button
@@ -87,7 +88,7 @@ async def _sort_send_files():
             except Exception as e:
                 logger.warning(f"sort_other: не отправился {fn}: {e}")
 
-def _sort_card():
+def _sort_card(lang="ru"):
     queue = _sort_queue()
     if not queue:
         return "✅ Разбор закончен — в other больше нет книг без решения.", None
@@ -103,8 +104,9 @@ def _sort_card():
         "Куда отнести?"
     )
     rows, row = [], []
-    for label, code in SUBJECTS.items():
-        row.append(InlineKeyboardButton(text=label, callback_data=f"srt_{code}_{mid}"))
+    # В SUBJECTS надписи на трёх языках — берём каждый предмет один раз, название на языке админа
+    for code in dict.fromkeys(SUBJECTS.values()):
+        row.append(InlineKeyboardButton(text=subject_title(code, lang), callback_data=f"srt_{code}_{mid}"))
         if len(row) == 2:
             rows.append(row); row = []
     if row:
@@ -137,7 +139,8 @@ _CAT_STATIC_STEMS = (
 
 # Книги без хэштега, которые определяем по названию (только из раздела other)
 _CAT_KEYWORDS = (
-    ("пропед", "пропедевтика"), ("эпидем", "эпидемиология"), ("стомат", "стоматология"),
+    # пропедевтика = ішкі аурулар (готовый предмет), отдельный раздел для неё не создаём
+    ("эпидем", "эпидемиология"), ("стомат", "стоматология"),
     ("иммунол", "иммунология"), ("радиолог", "радиология"), ("лучев", "радиология"),
 )
 
@@ -277,12 +280,23 @@ def _catalog_extras():
 # --- catalog: handlers ---
 _refresh_catalog_names(BOOKS_DB)
 
-def catalog_keyboard():
+_TOP5_LABEL = {"kz": "🏆 Үздік 5 кітап", "ru": "🏆 Топ-5 книг", "en": "🏆 Top-5 books"}
+
+_CATALOG_TEXTS = {
+    "kz": "📋 Барлық пәндер\n\nПәнді таңдаңыз:",
+    "ru": "📋 Все предметы\n\nВыберите предмет:",
+    "en": "📋 All subjects\n\nChoose a subject:",
+}
+
+def catalog_text(lang="ru"):
+    return _CATALOG_TEXTS.get(lang, _CATALOG_TEXTS["ru"])
+
+def catalog_keyboard(lang="ru"):
     rows, row = [], []
     # В SUBJECTS лежат надписи кнопок на ТРЁХ языках — раньше каждый предмет попадал в каталог 2–3 раза.
     unique_codes = list(dict.fromkeys(SUBJECTS.values()))
     for code in unique_codes:
-        row.append(InlineKeyboardButton(text=SUBJECT_NAMES.get(code, code), callback_data=f"subject_{code}"))
+        row.append(InlineKeyboardButton(text=subject_title(code, lang), callback_data=f"subject_{code}"))
         if len(row) == 2:
             rows.append(row); row = []
     if row:
@@ -296,13 +310,15 @@ def catalog_keyboard():
         rows.append(row)
     rows.append([menu_button()])
     if _top5_codes():                                    # «Топ-5» — только если список уже составлен
-        rows.insert(0, [InlineKeyboardButton(text="🏆 Топ-5 книг / Үздік 5 / Top-5", callback_data="t5_menu")])
+        rows.insert(0, [InlineKeyboardButton(text=_TOP5_LABEL.get(lang, _TOP5_LABEL["ru"]), callback_data="t5_menu")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 CATALOG_TEXT = "📋 Барлық пәндер / Все предметы / All subjects:\n\nПәнді таңдаңыз:"
 
-async def send_catalog(message: types.Message):
-    await message.answer(CATALOG_TEXT, reply_markup=catalog_keyboard())
+async def send_catalog(message: types.Message, user_id=None):
+    """user_id нужен, когда message — сообщение бота (из callback): там from_user — сам бот."""
+    lang = user_lang(user_id or message.from_user.id)
+    await message.answer(catalog_text(lang), reply_markup=catalog_keyboard(lang))
 
 # --- covers: handlers ---
 _catalog_migrated = normalize_existing_catalog(BOOKS_DB)

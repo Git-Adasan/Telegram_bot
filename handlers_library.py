@@ -2,6 +2,7 @@
 
 import asyncio
 import html as _html
+import os
 import time
 from aiogram import F
 from aiogram import types
@@ -302,7 +303,7 @@ async def group_book_search(message: types.Message):
     for sc, lang, idx, bk in found:
         if await _send_book_to_group(message, sc, lang, idx, bk):
             try:
-                nm = bk["file_name"].replace(".pdf", "").replace(".djvu", "").replace("_", " ")[:50]
+                nm = os.path.splitext(bk["file_name"])[0].replace("_", " ")[:50]
                 record_book_open(bk["url"], nm, sc, lang)
                 if not message.sender_chat:
                     add_book_history(uid, sc, lang, idx, nm, bk["url"])
