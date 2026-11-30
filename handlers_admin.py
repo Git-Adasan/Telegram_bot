@@ -22,6 +22,15 @@ from search_engine import _is_english_filename
 from series import inherit_series_covers, normalize_existing_catalog, propagate_series_covers
 from subjects import SUBJECTS, find_subject
 from wishes import notify_wishes
+from texts import user_lang
+
+# Какие файлы канала считаются книгами при /update_books (Word тоже — напр. «Досаев … .docx»)
+BOOK_EXTS = (".pdf", ".djvu", ".epub", ".doc", ".docx")
+BOOK_MIMES = {
+    "application/pdf", "application/epub+zip", "image/vnd.djvu",
+    "application/msword",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+}
 
 
 # =========================
@@ -456,7 +465,10 @@ async def update_books_command(message: types.Message):
             "#пропедевтика": "ishki", "#пропедевтики": "ishki", "#пропед": "ishki",
             "#внутренниеболезни": "ishki", "#внутренние": "ishki",
             "#патфиз": "patfiz", "#патанат": "patanat",
-            "#топанат": "toanat", "#фармакология": "farmakologiya",
+            "#топанат": "toanat", "#топка": "toanat", "#топанатомия": "toanat",
+            "#топографическаяанатомия": "toanat", "#оперативнаяхирургия": "toanat",
+            "#патанатомия": "patanat", "#патофизиология": "patfiz",
+            "#фармакология": "farmakologiya",
             "#фарма": "farmakologiya", "#фармо": "farmakologiya", "#фармако": "farmakologiya",
             "#pharmacology": "farmakologiya", "#pharmaco": "farmakologiya", "#pharma": "farmakologiya",
             "#микробиология": "mikrobiologiya", "#хирургия": "hirurgiya",
@@ -471,7 +483,7 @@ async def update_books_command(message: types.Message):
             "ishki":          ["ішкі","ishki","внутренн","терапи","пропедевт","пропед","неотложн"],
             "patfiz":         ["патофиз","patofiz","патфиз"],
             "patanat":        ["патанат","патологич","роббинс","струков"],
-            "toanat":         ["топограф","топка","оперативн"],
+            "toanat":         ["топограф","топаграф","топанат","топка","оперативн","опеативн"],
             "farmakologiya":  ["фармакол","фарма","фармо","фармако","pharmacology","pharmaco","pharmac","pharma","катцунг","харкевич"],
             "hirurgiya":      ["хирург","hirurg"],
             "mikrobiologiya": ["микробиол","microbiol"],
@@ -490,6 +502,12 @@ async def update_books_command(message: types.Message):
             # Например, #анат и #анатомия дают один код, а #патанат не путается с #анат.
             tag_tokens = ["#" + tag for tag in re.findall(r"(?<!\w)#(\w+)", tl)]
             tag_codes = list(dict.fromkeys(HASHTAG_MAP[tag] for tag in tag_tokens if tag in HASHTAG_MAP))
+            if not tag_codes:
+                # Хэштега нет в списке (#Топка, #Анатомиясы…) — разбираем его как запрос поиска
+                for tag in tag_tokens:
+                    code = find_subject(tag[1:])
+                    if code in SUBJECTS.values() and code not in tag_codes:
+                        tag_codes.append(code)
             if len(tag_codes) == 1:
                 return tag_codes[0]
             if len(tag_codes) > 1:
@@ -506,8 +524,10 @@ async def update_books_command(message: types.Message):
                 return "patfiz"
             if "патолог" in tl and "анатом" in tl:
                 return "patanat"
-            if "топограф" in tl and "анатом" in tl:
+            if ("топограф" in tl or "топаграф" in tl) and "анатом" in tl:
                 return "toanat"
+            if ("оперативн" in tl or "опеативн" in tl) and "хирург" in tl:
+                return "toanat"          # «Топанатомия и оперативная хирургия» — это топанат
             # обычные ключевые слова: самое длинное совпадение
             best, best_len = None, 0
             for subj, kws in SUBJECT_KW.items():
@@ -524,6 +544,10 @@ async def update_books_command(message: types.Message):
 
         def detect_lang(text):
             tl = text.lower()
+            # Казахские буквы («Іштің алдыңғы бүйір аймағы»). Хэштеги не считаем:
+            # #ішкі_аурулар стоит и под русскими книгами.
+            if re.search(r"[әіңғүұқөһ]", re.sub(r"#\w+", " ", tl)):
+                return "kaz"
             for lang, kws in LANG_KW.items():
                 for kw in kws:
                     if re.search(r"(?<!\w)" + re.escape(kw.lower()), tl):   # «eng» не ловит «length», «каз» — «указ»
@@ -544,6 +568,8 @@ async def update_books_command(message: types.Message):
                 total = 0
                 timeline = []       # (id, фото, документ, дата, id_альбома) — посты канала
                 book_entries = []   # (запись_книги, id_поста, дата, id_альбома)
+                raw_books = []      # (id_поста, имя_файла, подпись, дата, id_альбома)
+                album_caption = {}  # id_альбома -> подпись, которая стоит под одним из файлов
                 session_string = os.getenv("TELETHON_SESSION_STRING", "").strip()
                 if session_string:
                     session = StringSession(session_string)
@@ -573,27 +599,35 @@ async def update_books_command(message: types.Message):
                         fname = get_fname(doc)
                         mime = getattr(doc, "mime_type", "")
                         is_book = (
-                            mime in ["application/pdf", "application/epub+zip"] or
-                            any(fname.endswith(ext) for ext in [".pdf", ".djvu", ".epub"])
+                            mime in BOOK_MIMES or
+                            fname.lower().endswith(BOOK_EXTS)
                         )
                         if not is_book:
                             continue
-                        caption = msg.text or ""
-                        subj = detect_subj(fname + " " + caption)
-                        lang = detect_lang(fname + " " + caption)
-                        if lang == "rus" and _is_english_filename(fname):
-                            lang = "eng"
-                        if subj not in new_db:
-                            new_db[subj] = {"rus": [], "kaz": [], "eng": []}
-                        entry = {
-                            "message_id": msg.id,
-                            "file_name":  fname,
-                            "caption":    caption[:300],
-                            "url":        f"https://t.me/library_adasan/{msg.id}",
-                        }
-                        new_db[subj][lang].append(entry)
-                        book_entries.append((entry, msg.id, msg.date, grouped_id))
-                        total += 1
+                        raw_books.append((msg.id, fname, msg.text or "", msg.date, grouped_id))
+                        if grouped_id and (msg.text or "").strip():
+                            album_caption.setdefault(grouped_id, msg.text)
+
+                # В альбоме подпись (#Топка и т.п.) стоит только под одним файлом —
+                # остальные файлы альбома берут её, иначе они попадали в other.
+                for mid, fname, caption, mdate, grouped_id in raw_books:
+                    if not caption.strip() and grouped_id in album_caption:
+                        caption = album_caption[grouped_id]
+                    subj = detect_subj(fname + " " + caption)
+                    lang = detect_lang(fname + " " + caption)
+                    if lang == "rus" and _is_english_filename(fname):
+                        lang = "eng"
+                    if subj not in new_db:
+                        new_db[subj] = {"rus": [], "kaz": [], "eng": []}
+                    entry = {
+                        "message_id": mid,
+                        "file_name":  fname,
+                        "caption":    caption[:300],
+                        "url":        f"https://t.me/library_adasan/{mid}",
+                    }
+                    new_db[subj][lang].append(entry)
+                    book_entries.append((entry, mid, mdate, grouped_id))
+                    total += 1
 
                 # Берём ближайший фото-пост перед файлом (до 10 минут), даже если
                 # между обложкой и PDF стоит короткое текстовое сообщение. Через другой
@@ -705,7 +739,7 @@ async def sort_other_command(message: types.Message):
     if message.from_user.id != ADMIN_ID:
         await message.answer("❌ Рұқсат жоқ!")
         return
-    text, kb = _sort_card()
+    text, kb = _sort_card(user_lang(message.from_user.id))
     await message.answer(text, parse_mode="HTML", reply_markup=kb, disable_web_page_preview=True)
 
 @dp.callback_query(lambda c: c.data and c.data.startswith("srt_"))
@@ -739,7 +773,7 @@ async def sort_other_callback(callback: types.CallbackQuery):
         return
 
     await callback.answer(note)
-    text, kb = _sort_card()
+    text, kb = _sort_card(user_lang(callback.from_user.id))
     try:
         await callback.message.edit_text(text, parse_mode="HTML", reply_markup=kb,
                                          disable_web_page_preview=True)

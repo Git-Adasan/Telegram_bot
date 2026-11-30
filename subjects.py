@@ -34,6 +34,7 @@ SUBJECTS.update({
     "🏥 внутренние болезни": "ishki", "🔥 патофизиология": "patfiz",
     "🔭 патанатомия": "patanat", "🗺 топографическая анатомия": "toanat",
     "📜 история казахстана": "tarih",
+    "🏥 пропедевтика": "ishki",
 })
 
 SUBJECT_NAMES = {
@@ -41,7 +42,7 @@ SUBJECT_NAMES = {
     "anatomiya":      "🦴 Анатомия",
     "biohimiya":      "🧪 Биохимия",
     "fiziologiya":    "⚡ Физиология",
-    "ishki":          "🏥 Ішкі аурулар",
+    "ishki":          "🏥 Ішкі аурулар / Пропедевтика",
     "patfiz":         "🔥 Патфиз",
     "patanat":        "🔭 Патанат",
     "toanat":         "🗺 Топанат",
@@ -83,7 +84,7 @@ SUBJECT_KEYWORDS = {
     "ishki":       ["ішкі","ішкі аурулар","ішкі ауру","ішкі аур","внутренние","внутренние болезни","внутренняя медицина","internal medicine","ішкіаурулар","ishki","терапия","терап","пропедевтика","пропедевт","пропед"],
     "patfiz":      ["патфиз","пат физ","патофизиология","патофизиол","patfiz","патфизиол"],
     "patanat":     ["патанат","пат анат","патологическая анатомия","патанатомия","patanat","патанатом"],
-    "toanat":      ["топанат","топ анат","топографическая анатомия","топографич","toanat"],
+    "toanat":      ["топанат","топ анат","топографическая анатомия","топографич","toanat","топка","топаграф","оперативная хирургия"],
     "farmakologiya":  ["фармак","фарма","фармо","фармакология","фармакологию","фармако","pharmacology","pharmacological","pharmaco","pharmac","pharma","farmak"],
     "mikrobiologiya": ["микроб","microb","микробио"],
     "genetika":    ["генет","genet","генетика"],
@@ -163,12 +164,12 @@ def find_subject(query):
 # =========================
 SUBJECT_NAMES_I18N = {
     "ru": {
-        "ishki": "🏥 Внутренние болезни", "patfiz": "🔥 Патофизиология", "patanat": "🔭 Патанатомия",
+        "ishki": "🏥 Пропедевтика / Внутренние", "patfiz": "🔥 Патофизиология", "patanat": "🔭 Патанатомия",
         "toanat": "🗺 Топографическая анатомия", "tarih": "📜 История Казахстана",
     },
     "en": {
         "gistologiya": "🔬 Histology", "anatomiya": "🦴 Anatomy", "biohimiya": "🧪 Biochemistry",
-        "fiziologiya": "⚡ Physiology", "ishki": "🏥 Internal Medicine", "patfiz": "🔥 Pathophysiology",
+        "fiziologiya": "⚡ Physiology", "ishki": "🏥 Internal Med / Propedeutics","patfiz": "🔥 Pathophysiology",
         "patanat": "🔭 Pathoanatomy", "toanat": "🗺 Topographic Anatomy", "farmakologiya": "💊 Pharmacology",
         "mikrobiologiya": "🦠 Microbiology", "genetika": "🧬 Genetics", "biofizika": "⚗️ Biophysics",
         "tarih": "📜 Kazakhstan History", "hirurgiya": "✂️ Surgery",
