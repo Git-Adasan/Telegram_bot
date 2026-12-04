@@ -407,6 +407,14 @@ def get_user_profile(user_id):
     finally:
         conn.close()
 
+def get_total_users():
+    """Сколько всего пользователей в базе (для карточки профиля)."""
+    conn = sqlite3.connect(DB_PATH)
+    try:
+        return conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] or 0
+    finally:
+        conn.close()
+
 def log_stat(user_id, subject, query=""):
     conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
