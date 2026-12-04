@@ -441,22 +441,40 @@ def _badge(img, x, y, text, height, max_w):
     return w
 
 
-def _stat(img, x, y, w, kind, value, label, num_size, lab_size, icon_size):
-    """Иконка слева, число и подпись столбиком; число ужимается под ширину."""
+def _stat_icon(img, kind, cx, cy, size):
     d = ImageDraw.Draw(img)
-    num = _num(value)
+    if kind == "eye":
+        _icon_eye(d, cx, cy, size, _rgba((110, 200, 255), 255))
+    elif kind == "heart":
+        _icon_heart(d, cx, cy, size, _rgba(HEART, 255))
+    else:                                                   # просмотры поста в канале
+        _icon_plane(d, cx, cy, size * 0.92, _rgba((120, 205, 255), 255))
+
+
+def _stat(img, x, y, w, kind, num, label, num_size, lab_size, icon_size, compact=False):
+    """Число и подпись. Обычно иконка слева от столбика; compact — иконка в строке
+    с числом, подпись под ними на всю ширину (для узких колонок)."""
     gap = icon_size * 0.38
     avail = w - icon_size - gap
     size = num_size
     while size > 12 and _text_w(num, _font("bold", size)) > avail:
         size -= 1
-    nf, lf = _font("bold", size), _font("regular", lab_size)
+    nf = _font("bold", size)
+    lsize = lab_size
+    lab_w = w if compact else avail
+    while lsize > 9 and _text_w(label, _font("regular", lsize)) > lab_w:
+        lsize -= 0.5
+    lf = _font("regular", lsize)
+    d = ImageDraw.Draw(img)
+    if compact:
+        isz = min(icon_size, S(size) * 0.95)
+        _stat_icon(img, kind, x + isz / 2, y + S(size) * 0.52, isz)
+        d = ImageDraw.Draw(img)
+        d.text((x + isz + gap * 0.8, y), num, font=nf, fill=WHITE + (255,), anchor="la")
+        d.text((x, y + S(size) * 1.08), label, font=lf, fill=MUTED + (255,), anchor="la")
+        return
     block_h = S(size) * 1.05 + S(lab_size) * 1.2
-    icx, icy = x + icon_size / 2, y + block_h / 2
-    if kind == "eye":
-        _icon_eye(ImageDraw.Draw(img), icx, icy, icon_size, _rgba((110, 200, 255), 255))
-    else:
-        _icon_heart(ImageDraw.Draw(img), icx, icy, icon_size, _rgba(HEART, 255))
+    _stat_icon(img, kind, x + icon_size / 2, y + block_h / 2, icon_size)
     d = ImageDraw.Draw(img)
     tx = x + icon_size + gap
     d.text((tx, y), num, font=nf, fill=WHITE + (255,), anchor="la")
@@ -550,15 +568,35 @@ def _book_card(img, box, entry, rank, size):
 
     d = ImageDraw.Draw(img)
     d.line((tx, divider_y, tx + tw, divider_y), fill=(140, 190, 255, 45), width=max(1, S(1)))
-    half = tw / 2
     opens, likes = int(entry.get("opens", 0) or 0), int(entry.get("likes", 0) or 0)
-    _stat(img, tx, stats_y, half - S(12), "eye", opens, _plural(opens, "открытие", "открытия", "открытий"),
-          P["snum"], P["lab"], S(P["icon"]))
-    sep_x = tx + half
-    d = ImageDraw.Draw(img)
-    d.line((sep_x, stats_y + S(2), sep_x, stats_y + stats_h - S(2)), fill=(255, 255, 255, 40), width=S(1))
-    _stat(img, sep_x + S(16), stats_y, half - S(16), "heart", likes, _plural(likes, "лайк", "лайка", "лайков"),
-          P["snum"], P["lab"], S(P["icon"] * 0.9))
+    stats = [("eye", _num(opens), _plural(opens, "открытие", "открытия", "открытий"), 1.0),
+             ("heart", _num(likes), _plural(likes, "лайк", "лайка", "лайков"), 0.9)]
+    views = entry.get("post_views")
+    if views is not None:                    # просмотры поста в канале — только если Telethon их получил
+        views = int(views)
+        label = "просмотров" if views >= 10_000 else _plural(views, "просмотр", "просмотра", "просмотров")
+        stats.append(("channel", _compact(views), label, 1.0))   # «15.3K просмотров»
+    col = tw / len(stats)
+    compact = len(stats) == 3 and size == "m"
+    # один кегль чисел и подписей на всю карточку, чтобы цифры не прыгали по размеру
+    num_size, lab_size = P["snum"], P["lab"]
+    for kind, num, label, k in stats:
+        cw_ = col - S(26)
+        while num_size > 12:
+            icon = S(num_size) * 0.95 if compact else S(P["icon"] * k)
+            if _text_w(num, _font("bold", num_size)) + icon * 1.38 <= cw_:
+                break
+            num_size -= 1
+        while lab_size > 9 and _text_w(label, _font("regular", lab_size)) > (cw_ if compact else cw_ - S(P["icon"]) * 1.38):
+            lab_size -= 0.5
+    for i, (kind, num, label, k) in enumerate(stats):
+        cx = tx + i * col + (S(14) if i else 0)
+        if i:
+            d = ImageDraw.Draw(img)
+            d.line((tx + i * col, stats_y + S(2), tx + i * col, stats_y + stats_h - S(2)),
+                   fill=(255, 255, 255, 40), width=S(1))
+        _stat(img, cx, stats_y, col - S(14) - (S(12) if i < len(stats) - 1 else 0), kind, num, label,
+              num_size, lab_size, S(P["icon"] * k), compact)
 
 
 # ---------------------------------------------------------------- шапка и подвал

@@ -74,6 +74,7 @@ def get_top_entries(limit=5):
             "cover_message_id": cover_id,
             "likes": get_votes(vote_url)[0],
             "category": _book_category(book, sc, info),
+            "post_mid": book.get("message_id"),      # пост книги в канале: для счётчика просмотров
         })
         e["opens"] += opens
         if not e.get("cover_message_id") and cover_id:
@@ -104,8 +105,18 @@ def get_total_book_opens():
 
 _cover_miss = set()      # посты без фото — повторно не запрашиваем
 
+_post_views = {}         # message_id поста книги -> просмотры в канале (последнее известное значение)
+
+def attach_post_views(entries):
+    """Кладёт в записи топа просмотры постов из канала, если они уже известны."""
+    for e in entries:
+        views = _post_views.get(e.get("post_mid"))
+        if views is not None:
+            e["post_views"] = views
+
 async def _cache_covers_impl(entries):
-    """Скачивает настоящие фото обложек из канала в локальный кэш через Telethon.
+    """Скачивает настоящие фото обложек из канала в локальный кэш через Telethon
+    и одним запросом берёт счётчики просмотров постов этих книг.
 
     Требует уже авторизованную Telethon-сессию (TELETHON_SESSION_STRING либо
     TELETHON_SESSION_PATH). Если сессии нет, бот продолжит работу с аккуратной
@@ -121,7 +132,8 @@ async def _cache_covers_impl(entries):
         os.path.isfile(os.path.join(cache_dir, f"{e['cover_message_id']}.{ext}"))
         for ext in ("jpg", "png", "webp")
     )]
-    if not missing:
+    view_ids = [int(e["post_mid"]) for e in entries if e.get("post_mid")]
+    if not missing and not view_ids:
         return
 
     session_string = os.getenv("TELETHON_SESSION_STRING", "").strip()
@@ -139,6 +151,13 @@ async def _cache_covers_impl(entries):
         if not await client.is_user_authorized():
             logger.warning("Telethon-сессия не авторизована: обложки будут показаны при следующем запуске.")
             return
+        if view_ids:
+            try:                                   # один запрос на все 5 постов
+                for msg in await client.get_messages(CHANNEL, ids=view_ids):
+                    if msg is not None and getattr(msg, "views", None) is not None:
+                        _post_views[msg.id] = int(msg.views)
+            except Exception as views_error:
+                logger.warning("Не удалось получить просмотры постов: %s", views_error)
         for entry in missing:
             message_id = int(entry["cover_message_id"])
             try:
@@ -242,6 +261,7 @@ async def _send_popular_build(message: types.Message, force: bool = False):
                 await cache_popular_book_covers(entries)
             except Exception as cover_error:
                 logger.warning("Не удалось обновить кэш обложек: %s", cover_error)
+            attach_post_views(entries)                   # без Telethon — последние известные или ничего
 
             png = await asyncio.to_thread(render_top_image, entries, get_total_book_opens())
             sent = await message.answer_photo(
