@@ -194,9 +194,29 @@ async def _send_popular_from_cache(message: types.Message) -> bool:
         c["file_id"] = None
         return False
 
+_POPULAR_WAIT = ("⏳ Танымал кітаптар суреті дайындалуда, 1 минутқа дейін күтіңіз…\n"
+                 "⏳ Готовлю картинку популярных книг, подождите до 1 минуты…")
+
 async def send_popular(message: types.Message):
     if await _send_popular_from_cache(message):
         return
+    # Картинки в кэше нет: сборка с обложками идёт до минуты — предупреждаем, что кнопка сработала.
+    wait_msg = None
+    try:
+        wait_msg = await message.answer(_POPULAR_WAIT)
+        await message.bot.send_chat_action(message.chat.id, "upload_photo")
+    except Exception as e:
+        logger.warning("Не удалось отправить сообщение ожидания: %s", e)
+    try:
+        await _send_popular_build(message)
+    finally:
+        if wait_msg:
+            try:
+                await wait_msg.delete()
+            except Exception:
+                pass
+
+async def _send_popular_build(message: types.Message):
     async with _popular_lock:
         if await _send_popular_from_cache(message):      # пока ждали, кто-то уже обновил кэш
             return
