@@ -124,7 +124,19 @@ def _wrap2(draw: ImageDraw.ImageDraw, text: str, font, max_width: int) -> list[s
     return [first, _fit_text(draw, rest, font, max_width)]
 
 
-def render_top_image(entries: list[dict[str, Any]], total_opens: int) -> bytes:
+def render_top_image(entries: list[dict[str, Any]], total_opens: int,
+                     total_books: int | None = None) -> bytes:
+    """TOP-5 в стиле Adasan (stats_render/top5_card.py). Старый макет ниже — запасной."""
+    try:
+        from stats_render.top5_card import render as _render_premium
+        return _render_premium(entries, total_opens, total_books)
+    except Exception:
+        import logging
+        logging.getLogger(__name__).exception("Новый макет TOP-5 не отрисовался, рисую старый")
+    return _render_top_image_legacy(entries, total_opens)
+
+
+def _render_top_image_legacy(entries: list[dict[str, Any]], total_opens: int) -> bytes:
     """Create a premium 3+2 book leaderboard PNG. All figures come from SQLite."""
     entries = entries[:5]
     width = 1500

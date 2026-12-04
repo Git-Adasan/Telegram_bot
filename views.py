@@ -73,11 +73,25 @@ def get_top_entries(limit=5):
             "title": title, "opens": 0, "loc": loc,
             "cover_message_id": cover_id,
             "likes": get_votes(vote_url)[0],
+            "category": _book_category(book, sc, info),
         })
         e["opens"] += opens
         if not e.get("cover_message_id") and cover_id:
             e["cover_message_id"] = cover_id
     return sorted(merged.values(), key=lambda e: -e["opens"])[:limit]
+
+def _book_category(book, subject_code, info=None):
+    """Предмет для бейджа: хэштег поста (у серии — первого тома с подписью), иначе раздел каталога."""
+    from stats_render.top5_card import subject_label
+    caption = book.get("caption") or ""
+    if not caption and info:
+        caption = next((m["book"].get("caption") for m in info["members"] if m["book"].get("caption")), "")
+    return subject_label(caption, subject_code)
+
+def get_total_books():
+    """Сколько файлов книг сейчас в каталоге (по уникальным постам канала)."""
+    return len({b.get("message_id") or b.get("url")
+                for langs in BOOKS_DB.values() for books in langs.values() for b in books})
 
 def get_total_book_opens():
     """Общее число зарегистрированных открытий карточек книг за всё время."""
@@ -151,7 +165,7 @@ async def cache_popular_book_covers(entries):
 def render_top_image(entries, total_opens=None):
     """Premium PNG через Pillow; никаких ИИ API или внешней генерации."""
     from stats_render.premium import render_top_image as _render
-    return _render(entries, get_total_book_opens() if total_opens is None else total_opens)
+    return _render(entries, get_total_book_opens() if total_opens is None else total_opens, get_total_books())
 
 def render_favorites_image(entries):
     """Личная карточка избранного — только названия, без обложек книг."""
