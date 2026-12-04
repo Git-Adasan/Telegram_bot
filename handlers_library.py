@@ -14,7 +14,7 @@ from buttons import is_button
 from book_cards import GROUP_CHAT_COOLDOWN, GROUP_MAX_RESULTS, GROUP_MIN_SCORE, GROUP_USER_COOLDOWN, _group_chat_last, _group_user_last, _send_book_to_group, _send_series_card, _series_card_keyboard, book_card_keyboard
 from books import BOOKS_DB, save_books_db
 from core import ADMIN_ID, CHANNEL, bot, dp, logger
-from database import add_book_history, add_submission, count_pending_by_user, get_lang, record_book_open, set_submission_status, set_vote
+from database import add_book_history, add_submission, count_pending_by_user, get_lang, is_staff, record_book_open, set_submission_status, set_vote
 from keyboards import main_menu_keyboard, menu_button
 from search_engine import fuzzy_find_books
 from series import _plain_name, series_info
@@ -36,7 +36,8 @@ async def legacy_bookmark_callback(callback: types.CallbackQuery):
 
 @dp.message(Command("popular"))
 async def popular_command(message: types.Message):
-    await send_popular(message)
+    # админ/помощник командой /popular пересобирает картинку сразу, без 10-минутного кэша
+    await send_popular(message, force=is_staff(message.from_user.id))
 
 @dp.message(is_button("popular"))
 async def popular_button(message: types.Message):

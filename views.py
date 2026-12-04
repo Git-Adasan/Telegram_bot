@@ -197,18 +197,22 @@ async def _send_popular_from_cache(message: types.Message) -> bool:
 _POPULAR_WAIT = ("⏳ Танымал кітаптар суреті дайындалуда, 1 минутқа дейін күтіңіз…\n"
                  "⏳ Готовлю картинку популярных книг, подождите до 1 минуты…")
 
-async def send_popular(message: types.Message):
-    if await _send_popular_from_cache(message):
+_POPULAR_REFRESH = "♻️ Обновляю картинку популярных книг по свежей статистике, до 1 минуты…"
+
+async def send_popular(message: types.Message, force: bool = False):
+    """force=True (команда /popular от админа): кэш картинки не используется, рисуем заново,
+    обложки, которые раньше не скачались, пробуем получить ещё раз."""
+    if not force and await _send_popular_from_cache(message):
         return
     # Картинки в кэше нет: сборка с обложками идёт до минуты — предупреждаем, что кнопка сработала.
     wait_msg = None
     try:
-        wait_msg = await message.answer(_POPULAR_WAIT)
+        wait_msg = await message.answer(_POPULAR_REFRESH if force else _POPULAR_WAIT)
         await message.bot.send_chat_action(message.chat.id, "upload_photo")
     except Exception as e:
         logger.warning("Не удалось отправить сообщение ожидания: %s", e)
     try:
-        await _send_popular_build(message)
+        await _send_popular_build(message, force)
     finally:
         if wait_msg:
             try:
@@ -216,11 +220,14 @@ async def send_popular(message: types.Message):
             except Exception:
                 pass
 
-async def _send_popular_build(message: types.Message):
+async def _send_popular_build(message: types.Message, force: bool = False):
     async with _popular_lock:
-        if await _send_popular_from_cache(message):      # пока ждали, кто-то уже обновил кэш
+        if not force and await _send_popular_from_cache(message):   # пока ждали, кто-то уже обновил кэш
             return
         entries = get_top_entries(5)
+        if force:                                        # дать обложкам без фото ещё одну попытку
+            for e in entries:
+                _cover_miss.discard(e.get("cover_message_id"))
         if not entries:
             await message.answer(
                 "🔥 Әзірге танымал кітаптар жоқ / Пока нет популярных книг.\n\n"
