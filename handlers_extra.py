@@ -95,7 +95,32 @@ def _profile_card_data(uid, user, avatar):
     }
 
 
+_PROFILE_WAIT = {
+    "kz": "⏳ Профиль суреті дайындалуда, бірнеше секунд күтіңіз…",
+    "ru": "⏳ Готовлю картинку профиля, подождите несколько секунд…",
+    "en": "⏳ Preparing your profile card, please wait a few seconds…",
+}
+
+
 async def send_profile(chat_id, user):
+    """Карточка профиля картинкой; пока рисуется — сообщение «подождите», потом оно удаляется."""
+    wait_msg = None
+    try:
+        wait_msg = await bot.send_message(chat_id, _PROFILE_WAIT[user_lang(user.id)])
+        await bot.send_chat_action(chat_id, "upload_photo")
+    except Exception as exc:
+        logger.warning("Не удалось отправить сообщение ожидания: %s", exc)
+    try:
+        await _send_profile_card(chat_id, user)
+    finally:
+        if wait_msg:
+            try:
+                await wait_msg.delete()
+            except Exception:
+                pass
+
+
+async def _send_profile_card(chat_id, user):
     """Карточка профиля картинкой; если отрисовка не удалась — прежний текст."""
     uid = user.id
     keyboard = _profile_keyboard(uid)
