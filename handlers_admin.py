@@ -793,22 +793,30 @@ async def update_books_command(message: types.Message):
                         entry["photo_message_id"] = album_photo[grouped_id]
                         covers += 1
 
+                # Файлы одного альбома (обложка отдельным постом, затем альбом из
+                # нескольких PDF) — один блок: барьер «другой документ» внутри альбома
+                # не сдвигается, иначе обложку получал только первый файл альбома.
                 last_photo = None
                 last_document_id = 0
-                for mid, is_photo, is_document, mdate, _grouped_id in timeline:
+                barrier_id = 0
+                prev_group = None
+                for mid, is_photo, is_document, mdate, grouped_id in timeline:
                     if is_photo:
                         last_photo = (mid, mdate)
                     if not is_document:
                         continue
+                    if not (grouped_id and grouped_id == prev_group):
+                        barrier_id = last_document_id
                     book_item = entries_by_id.get(mid)
                     if book_item:
                         entry, book_date, _book_group = book_item
                         if (not entry.get("photo_message_id") and last_photo and
-                                last_photo[0] > last_document_id and
+                                last_photo[0] > barrier_id and
                                 0 <= (book_date - last_photo[1]).total_seconds() <= 600):
                             entry["photo_message_id"] = last_photo[0]
                             covers += 1
                     last_document_id = mid
+                    prev_group = grouped_id
                 result["covers"] = covers
                 result["new_db"] = new_db
                 result["total"]  = total
