@@ -36,38 +36,186 @@ BOOK_MIMES = {
 # =========================
 # КОМАНДА — рассылка (только админ)
 # =========================
+# Как работает:
+#   1) «📢 Рассылка» в /admin или /broadcast без текста → бот ждёт сообщение;
+#   2) админ присылает что угодно: текст (с форматированием), фото, видео, файл, голосовое;
+#   3) бот показывает, как сообщение увидят пользователи, и спрашивает «Отправить N?»;
+#   4) во время отправки статус обновляется, рассылку можно остановить кнопкой.
+# Быстрый вариант тоже есть: /broadcast текст → сразу предпросмотр.
+_bc_waiting = set()        # админы, от которых ждём сообщение для рассылки
+_bc_draft = {}             # admin_id -> {"copy": (chat_id, msg_id)} или {"text": str}
+_bc_stop = set()           # админы, нажавшие «Остановить»
+_bc_running = False
+
+_BC_ADMIN_BUTTONS = {"👥 Пользователи", "📊 Статистика", "🚫 Баны", "📢 Рассылка"}
+
+
+def _bc_cancel_kb():
+    return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="✖ Отмена", callback_data="bc_cancel")]])
+
+
+async def _bc_ask_content(message: types.Message):
+    _bc_waiting.add(message.from_user.id)
+    _bc_draft.pop(message.from_user.id, None)
+    user_ids, skipped = get_broadcast_user_ids()
+    await message.answer(
+        "📢 Рассылка\n\n"
+        f"Получателей: {len(user_ids)}" + (f" (ещё {skipped} заблокировали бота — им не отправится)" if skipped else "") + "\n\n"
+        "Пришлите следующим сообщением то, что нужно разослать: текст, фото или видео с подписью, "
+        "файл, голосовое. Форматирование (жирный, ссылки) сохранится.\n\n"
+        "Перед отправкой покажу предпросмотр.",
+        reply_markup=_bc_cancel_kb(),
+    )
+
+
+async def _bc_preview(message: types.Message, draft: dict):
+    admin_id = message.from_user.id
+    _bc_waiting.discard(admin_id)
+    _bc_draft[admin_id] = draft
+    await message.answer("👀 Так сообщение увидят пользователи:")
+    if "copy" in draft:
+        await bot.copy_message(chat_id=admin_id, from_chat_id=draft["copy"][0], message_id=draft["copy"][1])
+    else:
+        await message.answer(draft["text"])
+    user_ids, _ = get_broadcast_user_ids()
+    await message.answer(
+        f"Отправить {len(user_ids)} пользователям?",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text=f"✅ Отправить ({len(user_ids)})", callback_data="bc_send")],
+            [InlineKeyboardButton(text="✏️ Заменить сообщение", callback_data="bc_edit"),
+             InlineKeyboardButton(text="✖ Отмена", callback_data="bc_cancel")],
+        ]),
+    )
+
+
 @dp.message(Command("broadcast"))
 async def broadcast_command(message: types.Message):
     if message.from_user.id != ADMIN_ID:
         await message.answer("❌ Рұқсат жоқ!")
         return
     text = message.text.replace("/broadcast", "", 1).strip()
-    if not text:
-        await message.answer(
-            "📢 Использование:\n/broadcast Ваш текст сообщения\n\nПример:\n/broadcast 📚 Жаңа кітаптар қосылды!"
-        )
+    if text:
+        await _bc_preview(message, {"text": text})
+    else:
+        await _bc_ask_content(message)
+
+
+@dp.message(F.text == "📢 Рассылка", F.from_user.id == ADMIN_ID)
+async def broadcast_button(message: types.Message):
+    await _bc_ask_content(message)
+
+
+@dp.message(Command("cancel"), F.from_user.id == ADMIN_ID)
+async def broadcast_cancel_command(message: types.Message):
+    if message.from_user.id in _bc_waiting or message.from_user.id in _bc_draft:
+        _bc_waiting.discard(message.from_user.id)
+        _bc_draft.pop(message.from_user.id, None)
+        await message.answer("✖ Рассылка отменена.")
+    else:
+        await message.answer("Нечего отменять.")
+
+
+@dp.message(
+    F.from_user.id.func(lambda uid: uid in _bc_waiting),
+    ~(F.text.startswith("/")),
+    ~(F.text.in_(_BC_ADMIN_BUTTONS)),
+)
+async def broadcast_receive_content(message: types.Message):
+    if message.media_group_id:
+        await message.answer("⚠️ Альбом целиком разослать нельзя — пришлите одно фото/видео с подписью.")
         return
-    user_ids, skipped = get_broadcast_user_ids()      # без тех, кто уже заблокировал бота
-    sent = blocked = failed = 0
-    note = f", пропущено {skipped} — заблокировали бота" if skipped else ""
-    await message.answer(f"⏳ Рассылка начата... ({len(user_ids)} пользователей{note})")
-    for uid in user_ids:
-        status = await send_broadcast_one(uid, f"📢 Adasan Bot\n\n{text}")
-        if status == "sent":
-            sent += 1
-        elif status == "blocked":
-            blocked += 1
-        else:
-            failed += 1
-        await asyncio.sleep(0.05)  # Anti-flood
-    lines = [f"✅ Рассылка завершена!\n\n✔️ Отправлено: {sent}"]
-    if blocked:
-        lines.append(f"🚫 Заблокировали бота (больше не получат): {blocked}")
-    if failed:
-        lines.append(f"❌ Не доставлено (ошибка): {failed}")
-    if skipped:
-        lines.append(f"⏭ Пропущено заранее (блок бота): {skipped}")
-    await message.answer("\n".join(lines))
+    await _bc_preview(message, {"copy": (message.chat.id, message.message_id)})
+
+
+@dp.callback_query(F.data.in_({"bc_send", "bc_edit", "bc_cancel", "bc_stop"}))
+async def broadcast_callback(callback: types.CallbackQuery):
+    global _bc_running
+    admin_id = callback.from_user.id
+    if admin_id != ADMIN_ID:
+        await callback.answer("❌ Рұқсат жоқ!", show_alert=True)
+        return
+    action = callback.data
+
+    if action == "bc_cancel":
+        _bc_waiting.discard(admin_id)
+        _bc_draft.pop(admin_id, None)
+        await callback.message.edit_text("✖ Рассылка отменена.")
+        await callback.answer()
+        return
+    if action == "bc_edit":
+        await callback.message.edit_reply_markup(reply_markup=None)
+        await callback.answer()
+        _bc_waiting.add(admin_id)
+        _bc_draft.pop(admin_id, None)
+        await callback.message.answer("✏️ Пришлите новое сообщение для рассылки.", reply_markup=_bc_cancel_kb())
+        return
+    if action == "bc_stop":
+        _bc_stop.add(admin_id)
+        await callback.answer("⏹ Останавливаю...")
+        return
+
+    # bc_send
+    draft = _bc_draft.pop(admin_id, None)
+    if not draft:
+        await callback.answer("Черновик не найден — начните заново.", show_alert=True)
+        return
+    if _bc_running:
+        _bc_draft[admin_id] = draft
+        await callback.answer("Уже идёт другая рассылка, дождитесь её окончания.", show_alert=True)
+        return
+    await callback.answer()
+    _bc_running = True
+    _bc_stop.discard(admin_id)
+    try:
+        user_ids, skipped = get_broadcast_user_ids()      # без тех, кто уже заблокировал бота
+        total = len(user_ids)
+        sent = blocked = failed = 0
+        stop_kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⏹ Остановить", callback_data="bc_stop")]])
+        status_msg = callback.message
+        await status_msg.edit_text(f"⏳ Рассылка: 0 / {total}", reply_markup=stop_kb)
+        loop = asyncio.get_running_loop()
+        last_update = loop.time()
+        done = 0
+        for uid in user_ids:
+            if admin_id in _bc_stop:
+                break
+            if "copy" in draft:
+                status = await send_broadcast_one(uid, copy_from=draft["copy"])
+            else:
+                status = await send_broadcast_one(uid, draft["text"])
+            done += 1
+            if status == "sent":
+                sent += 1
+            elif status == "blocked":
+                blocked += 1
+            else:
+                failed += 1
+            if loop.time() - last_update > 3:              # обновляем статус не чаще раза в 3 с
+                last_update = loop.time()
+                try:
+                    await status_msg.edit_text(
+                        f"⏳ Рассылка: {done} / {total}\n✔️ {sent}   🚫 {blocked}   ❌ {failed}",
+                        reply_markup=stop_kb,
+                    )
+                except Exception:
+                    pass
+            await asyncio.sleep(0.05)  # Anti-flood
+        stopped = admin_id in _bc_stop
+        _bc_stop.discard(admin_id)
+        head = f"⏹ Рассылка остановлена ({done} из {total})" if stopped else "✅ Рассылка завершена!"
+        lines = [f"{head}\n\n✔️ Отправлено: {sent}"]
+        if blocked:
+            lines.append(f"🚫 Заблокировали бота (больше не получат): {blocked}")
+        if failed:
+            lines.append(f"❌ Не доставлено (ошибка): {failed}")
+        if skipped:
+            lines.append(f"⏭ Пропущено заранее (блок бота): {skipped}")
+        try:
+            await status_msg.edit_text("\n".join(lines))
+        except Exception:
+            await callback.message.answer("\n".join(lines))
+    finally:
+        _bc_running = False
 
 # =========================
 # КОМАНДА — детальная статистика (только админ)

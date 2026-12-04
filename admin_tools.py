@@ -9,12 +9,15 @@ from aiogram.types import InlineKeyboardMarkup
 from aiogram.types import KeyboardButton
 from aiogram.types import ReplyKeyboardMarkup
 
-from core import bot, logger
+from core import ADMIN_ID, bot, logger
 from database import get_banned_list, helper_ids, mark_bot_blocked, resolve_user
 
 
-async def send_broadcast_one(uid, text, max_retries=3, reply_markup=None):
+async def send_broadcast_one(uid, text=None, max_retries=3, reply_markup=None, copy_from=None):
     """Отправить одно сообщение рассылки. Возвращает "sent", "blocked" или "failed".
+
+    copy_from=(chat_id, message_id) — скопировать готовое сообщение (текст, фото, видео,
+    файл, опрос — что угодно) вместо отправки text.
 
     * Telegram просит подождать (RetryAfter) — ждём указанное время и пробуем снова;
     * пользователь заблокировал бота / удалил аккаунт — помечаем, больше ему не шлём;
@@ -22,7 +25,9 @@ async def send_broadcast_one(uid, text, max_retries=3, reply_markup=None):
     """
     for attempt in range(max_retries + 1):
         try:
-            if reply_markup is None:
+            if copy_from is not None:
+                await bot.copy_message(chat_id=uid, from_chat_id=copy_from[0], message_id=copy_from[1])
+            elif reply_markup is None:
                 await bot.send_message(chat_id=uid, text=text)
             else:
                 await bot.send_message(chat_id=uid, text=text, reply_markup=reply_markup)
@@ -49,6 +54,8 @@ def admin_keyboard(user_id=None):
         [KeyboardButton(text="👥 Пользователи"), KeyboardButton(text="📊 Статистика")],
         [KeyboardButton(text="🚫 Баны")],
     ]
+    if user_id == ADMIN_ID:                                  # рассылка — только владелец
+        rows[1].append(KeyboardButton(text="📢 Рассылка"))
     return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
 
 HELPER_COMMANDS = [
