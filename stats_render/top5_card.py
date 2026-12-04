@@ -51,15 +51,6 @@ BLUE = (52, 128, 255)
 HEART = (255, 72, 108)
 GOLD = (255, 198, 82)
 
-# Металл медалей: (светлый, средний, тёмный)
-METALS = {
-    1: ((255, 236, 160), (230, 168, 48), (122, 74, 8)),
-    2: ((240, 246, 255), (160, 180, 212), (62, 78, 108)),
-    3: ((255, 200, 150), (200, 116, 62), (96, 46, 18)),
-    4: ((170, 210, 255), (60, 120, 210), (18, 42, 92)),
-}
-CARD_ACCENT = {1: GOLD, 2: (120, 178, 255), 3: (96, 150, 255), 4: (70, 130, 240)}
-
 # Хэштеги канала (часто с опечатками) → название предмета для бейджа.
 _TAG_STEMS = (
     ("патан", "Патологическая анатомия"), ("патолог", "Патологическая анатомия"),
@@ -312,7 +303,7 @@ def _background(w, h):
     glow = Image.new("RGBA", (w // k, h // k), (0, 0, 0, 0))
     gd = ImageDraw.Draw(glow)
     for (fx, fy, fr, col, a) in (
-        (0.86, 0.06, 0.34, (40, 110, 255), 120),
+        (0.86, 0.06, 0.34, (40, 110, 255), 90),
         (0.10, 0.03, 0.20, (0, 170, 255), 60),
         (0.12, 0.55, 0.30, (20, 70, 200), 60),
         (0.80, 0.70, 0.32, (30, 80, 220), 55),
@@ -328,13 +319,8 @@ def _background(w, h):
     step, r = S(26), max(1, S(1.1))
     for y in range(step // 2, h, step):
         for x in range(step // 2, w, step):
-            dd.ellipse((x - r, y - r, x + r, y + r), fill=(120, 170, 255, 14))
+            dd.ellipse((x - r, y - r, x + r, y + r), fill=(120, 170, 255, 9))
     img.alpha_composite(dots)
-    # Тонкие дуги в правом верхнем углу (свет от «экрана»).
-    _blurred(img, (w - S(520), -S(320), w + S(320), S(420)), S(1.2), lambda d, ox, oy: [
-        d.ellipse((w - S(520) + ox + S(i * 46), -S(320) + oy + S(i * 46),
-                   w + S(320) + ox - S(i * 46), S(420) + oy - S(i * 46)),
-                  outline=(90, 160, 255, 26 - i * 5), width=S(1.4)) for i in range(4)])
     # Виньетка по краям.
     vig = Image.new("L", (w // k, h // k), 0)
     ImageDraw.Draw(vig).rectangle((0, 0, w // k, h // k), outline=200, width=max(2, w // k // 25))
@@ -350,11 +336,11 @@ def _glass_panel(img, box, radius, accent, glow=0.5, fill_top=(26, 50, 96, 205),
     w, h = x1 - x0, y1 - y0
     # тень
     _blurred(img, (x0, y0 + S(14), x1, y1 + S(14)), S(18), lambda d, ox, oy: d.rounded_rectangle(
-        (x0 + ox, y0 + S(14) + oy, x1 + ox, y1 + S(14) + oy), radius, fill=(0, 0, 0, 170)))
+        (x0 + ox, y0 + S(14) + oy, x1 + ox, y1 + S(14) + oy), radius, fill=(0, 0, 0, 130)))
     # внешнее свечение рамки
     if glow:
         _blurred(img, box, S(9), lambda d, ox, oy: d.rounded_rectangle(
-            (x0 + ox, y0 + oy, x1 + ox, y1 + oy), radius, outline=_rgba(accent, 255 * glow), width=S(5)))
+            (x0 + ox, y0 + oy, x1 + ox, y1 + oy), radius, outline=_rgba(accent, 255 * glow), width=S(4)))
     # стеклянная заливка + блик сверху
     mask = _rr_mask((w, h), radius)
     body = _vgradient((w, h), fill_top, fill_bottom)
@@ -366,70 +352,6 @@ def _glass_panel(img, box, radius, accent, glow=0.5, fill_top=(26, 50, 96, 205),
     d.rounded_rectangle(box, radius, outline=_rgba(accent, border_alpha), width=S(1.6))
     d.rounded_rectangle((x0 + S(2), y0 + S(2), x1 - S(2), y1 - S(2)), radius - S(2),
                         outline=(255, 255, 255, 18), width=S(1))
-
-
-def _medal(img, cx, cy, r, rank):
-    light, mid, dark = METALS[min(rank, 4)]
-    accent = CARD_ACCENT[min(rank, 4)]
-    # свечение
-    _blurred(img, (cx - r * 1.6, cy - r * 1.6, cx + r * 1.6, cy + r * 1.6), r * 0.35,
-             lambda d, ox, oy: d.ellipse((cx - r * 1.15 + ox, cy - r * 1.15 + oy, cx + r * 1.15 + ox,
-                                          cy + r * 1.15 + oy), fill=_rgba(accent, 120)))
-    d = ImageDraw.Draw(img)
-    # лавровый венок у 1–3 мест
-    if rank <= 3:
-        rr = r * 1.2
-        for side in (-1, 1):
-            for i in range(7):
-                # левая ветка идёт по дуге от 250° (низ) к 118° (верх); правая — зеркально
-                a = math.radians(250 - i * 22)
-                ux, uy = side * -math.cos(a), -math.sin(a)          # наружу от центра (экранные оси)
-                px, py = cx + ux * rr, cy + uy * rr
-                tx, ty = side * -math.sin(a), math.cos(a)           # вверх по дуге
-                tx, ty = tx * 0.75 + ux * 0.45, ty * 0.75 + uy * 0.45            # лист чуть наружу
-                n = math.hypot(tx, ty) or 1
-                tx, ty = tx / n, ty / n
-                nx, ny = -ty, tx
-                L, Wd = r * 0.52, r * 0.2
-                pts = []
-                for k in range(13):
-                    t = -1 + 2 * k / 12
-                    pts.append((px + tx * t * L / 2 + nx * (1 - t * t) * Wd / 2,
-                                py + ty * t * L / 2 + ny * (1 - t * t) * Wd / 2))
-                for k in range(13):
-                    t = 1 - 2 * k / 12
-                    pts.append((px + tx * t * L / 2 - nx * (1 - t * t) * Wd / 2,
-                                py + ty * t * L / 2 - ny * (1 - t * t) * Wd / 2))
-                d.polygon(pts, fill=_mix(mid, light, 0.35 + 0.08 * (i % 2)) + (255,),
-                          outline=dark + (255,))
-    # диск с радиальным градиентом (свет слева сверху)
-    steps = 36
-    for i in range(steps):
-        t = i / (steps - 1)
-        rad = r * (1 - 0.92 * t)
-        off = r * 0.22 * t
-        col = _mix(dark, mid, min(1, t * 1.8)) if t < 0.55 else _mix(mid, light, (t - 0.55) / 0.45)
-        d.ellipse((cx - rad - off, cy - rad - off, cx + rad - off, cy + rad - off), fill=col + (255,))
-    d.ellipse((cx - r, cy - r, cx + r, cy + r), outline=light + (255,), width=max(2, int(r * 0.07)))
-    ri = r * 0.8
-    d.ellipse((cx - ri, cy - ri, cx + ri, cy + ri), outline=dark + (200,), width=max(1, int(r * 0.04)))
-    # корона
-    cw, ch, cy0 = r * 0.62, r * 0.36, cy - r * 1.02
-    crown = [(cx - cw / 2, cy0), (cx - cw / 2 - cw * 0.06, cy0 - ch), (cx - cw / 4, cy0 - ch * 0.45),
-             (cx, cy0 - ch * 1.15), (cx + cw / 4, cy0 - ch * 0.45), (cx + cw / 2 + cw * 0.06, cy0 - ch),
-             (cx + cw / 2, cy0)]
-    d.polygon(crown, fill=light + (255,), outline=dark + (255,))
-    for (px, py) in (crown[1], crown[3], crown[5]):
-        rr = r * 0.07
-        d.ellipse((px - rr, py - rr, px + rr, py + rr), fill=light + (255,), outline=dark + (255,))
-    # цифра с тенью
-    f = _font("bold", r * 1.05 / SS)
-    _blurred(img, (cx - r, cy - r, cx + r, cy + r), max(1, r * 0.06), lambda dd, ox, oy: dd.text(
-        (cx + ox + r * 0.04, cy + oy + r * 0.07), str(rank), font=f, fill=(0, 0, 0, 200), anchor="mm"))
-    d = ImageDraw.Draw(img)
-    num_col = (255, 255, 255) if rank != 1 else (255, 252, 235)
-    d.text((cx, cy + r * 0.02), str(rank), font=f, fill=num_col + (255,), anchor="mm",
-           stroke_width=max(1, int(r * 0.03)), stroke_fill=dark + (255,))
 
 
 def _load_cover(entry) -> Image.Image | None:
@@ -512,10 +434,7 @@ def _badge(img, x, y, text, height, max_w):
         label = label[:-2].rstrip() + "…" if not label.endswith("…") else label[:-2] + "…"
     w = pad * 2 + icon + height * 0.28 + _text_w(label, font)
     box = (x, y, x + w, y + height)
-    _blurred(img, box, S(6), lambda dd, ox, oy: dd.rounded_rectangle(
-        (x + ox, y + oy, x + w + ox, y + height + oy), height / 2, outline=_rgba(CYAN, 120), width=S(3)))
-    d = ImageDraw.Draw(img)
-    d.rounded_rectangle(box, height / 2, fill=(12, 38, 82, 235), outline=_rgba(CYAN, 170), width=S(1.3))
+    d.rounded_rectangle(box, height / 2, fill=(14, 40, 84, 230), outline=_rgba(CYAN, 120), width=S(1.2))
     _icon_med(d, x + pad + icon / 2, y + height / 2, icon, (140, 215, 255, 255))
     d.text((x + pad + icon + height * 0.28, y + height / 2), label, font=font, fill=(205, 235, 255, 255),
            anchor="lm")
@@ -535,12 +454,8 @@ def _stat(img, x, y, w, kind, value, label, num_size, lab_size, icon_size):
     block_h = S(size) * 1.05 + S(lab_size) * 1.2
     icx, icy = x + icon_size / 2, y + block_h / 2
     if kind == "eye":
-        _blurred(img, (icx - icon_size, icy - icon_size, icx + icon_size, icy + icon_size), S(5),
-                 lambda dd, ox, oy: _icon_eye(dd, icx + ox, icy + oy, icon_size, _rgba(CYAN, 170)))
         _icon_eye(ImageDraw.Draw(img), icx, icy, icon_size, _rgba((110, 200, 255), 255))
     else:
-        _blurred(img, (icx - icon_size, icy - icon_size, icx + icon_size, icy + icon_size), S(6),
-                 lambda dd, ox, oy: _icon_heart(dd, icx + ox, icy + oy, icon_size, _rgba(HEART, 190)))
         _icon_heart(ImageDraw.Draw(img), icx, icy, icon_size, _rgba(HEART, 255))
     d = ImageDraw.Draw(img)
     tx = x + icon_size + gap
@@ -549,79 +464,108 @@ def _stat(img, x, y, w, kind, value, label, num_size, lab_size, icon_size):
 
 
 # ---------------------------------------------------------------- карточка книги
+# tab — уголок с номером (ширина, высота), num — кегль номера; cw/ch — рамка обложки
 _SIZES = {
-    # medal_r, cover_w, cover_h, pad, title(max,min,lines), badge_h, num, label, icon
-    "xl": dict(medal=56, cw=232, ch=300, pad=34, tmax=40, tmin=24, tl=4, badge=42, num=34, lab=17, icon=34),
-    "l": dict(medal=48, cw=196, ch=276, pad=30, tmax=34, tmin=22, tl=4, badge=40, num=31, lab=16, icon=30),
-    "m": dict(medal=40, cw=140, ch=212, pad=22, tmax=27, tmin=17, tl=5, badge=34, num=26, lab=14, icon=25,
-              wide_stats=True),
+    "xl": dict(tab=(112, 72), num=38, cw=250, ch=318, pad=34, tmax=46, tmin=26, tl=3, badge=44,
+               snum=34, lab=17, icon=34, text_max=480),
+    "m": dict(tab=(84, 56), num=28, cw=166, ch=246, pad=24, tmax=27, tmin=18, tl=4, badge=36,
+              snum=26, lab=14, icon=25, text_max=400),
 }
+
+
+def _rank_tab(img, box, rank, tab, num_size, accent, radius):
+    """Номер места в уголке карточки: плашка со скошенным краем, внутри «01»."""
+    x0, y0, x1, y1 = (int(v) for v in box)
+    w, h = x1 - x0, y1 - y0
+    tw, th = S(tab[0]), S(tab[1])
+    slant = th * 0.42
+    layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    shape = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(shape).polygon([(0, 0), (tw + slant, 0), (tw, th), (0, th)], fill=255)
+    fill = _vgradient((w, h), _rgba(accent, 70 if rank == 1 else 46), _rgba(accent, 10))
+    layer = Image.composite(fill, layer, shape)
+    ImageDraw.Draw(layer).line((tw + slant, 0, tw, th), fill=_rgba(accent, 150), width=S(1.4))
+    ImageDraw.Draw(layer).line((0, th, tw, th), fill=_rgba(accent, 60), width=S(1))
+    clear = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    img.alpha_composite(Image.composite(layer, clear, _rr_mask((w, h), radius)), (x0, y0))
+    d = ImageDraw.Draw(img)
+    color = (150, 225, 255) if rank == 1 else WHITE
+    d.text((x0 + (tw + slant * 0.3) / 2, y0 + th / 2), f"{rank:02d}", font=_font("bold", num_size),
+           fill=color + (255,), anchor="mm")
+
+
+def _ambient_cover(img, box, entry, radius):
+    """Размытая копия настоящей обложки — мягкий цветной фон в правой части первой карточки."""
+    src = _load_cover(entry)
+    if src is None:
+        return
+    x0, y0, x1, y1 = (int(v) for v in box)
+    w, h = x1 - x0, y1 - y0
+    aw = int(w * 0.55)
+    small = src.resize((max(8, aw // 16), max(8, h // 16)), Image.Resampling.BILINEAR)
+    wash = small.filter(ImageFilter.GaussianBlur(2)).resize((aw, h), Image.Resampling.BICUBIC).convert("RGBA")
+    fade = _hgradient((aw, h), (0, 0, 0, 0), (0, 0, 0, 255)).getchannel("A")
+    fade = Image.eval(fade, lambda v: int(v * 0.5))
+    layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    layer.paste(wash, (w - aw, 0), fade)
+    clear = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    img.alpha_composite(Image.composite(layer, clear, _rr_mask((w, h), radius)), (x0, y0))
 
 
 def _book_card(img, box, entry, rank, size):
     P = _SIZES[size]
     x0, y0, x1, y1 = box
-    accent = CARD_ACCENT[min(rank, 4)]
     first = rank == 1
-    _glass_panel(img, box, S(26), accent, glow=0.75 if first else 0.35,
-                 fill_top=(34, 44, 72, 215) if first else (26, 50, 96, 205),
-                 fill_bottom=(10, 22, 48, 225) if first else (9, 22, 50, 220),
-                 border_alpha=240 if first else 150)
-    if first:                                                 # золотой ободок поверх стекла
-        d = ImageDraw.Draw(img)
-        d.rounded_rectangle(box, S(26), outline=GOLD + (255,), width=S(2.6))
+    accent = CYAN if first else (80, 150, 255)
+    radius = S(24 if first else 20)
+    _glass_panel(img, box, radius, accent, glow=0.22 if first else 0,
+                 fill_top=(22, 48, 94, 210) if first else (18, 40, 80, 205),
+                 fill_bottom=(8, 22, 50, 225), border_alpha=210 if first else 105)
+    if first:
+        _ambient_cover(img, box, entry, radius)
+    _rank_tab(img, box, rank, P["tab"], P["num"], accent, radius)
 
     subject = entry.get("category") or "Медицина"
     pad = S(P["pad"])
-    cw, ch = S(P["cw"]), S(P["ch"])
-    wide = P.get("wide_stats")
-    stats_h = S(P["num"]) * 1.05 + S(P["lab"]) * 1.2
-    stats_y = y1 - S(P["pad"] * 1.15) - stats_h
-    divider_y = stats_y - S(P["pad"] * 0.75)
-    if wide:            # обложка сверху слева, между медалью и разделителем
-        top = y0 + S(P["medal"] * 1.25)
-        cover_box = (x0 + pad, top, cw, min(ch, divider_y - S(14) - top))
-    else:
-        cover_box = (x0 + pad, y0 + (y1 - y0 - ch) / 2 + S(8), cw, ch)
-    _draw_cover(img, entry, subject, cover_box)
-    mr = S(P["medal"])
-    _medal(img, x0 + pad + mr * 0.55, y0 + mr * 0.78, mr, rank)
+    cw = S(P["cw"])
+    ch = min(S(P["ch"]), (y1 - y0) - 2 * S(P["pad"] * 0.7))
+    cover_x = x0 + S(P["tab"][0]) + S(P["pad"] * 0.35)
+    _draw_cover(img, entry, subject, (cover_x, y0 + (y1 - y0 - ch) / 2, cw, ch))
 
-    tx = x0 + pad + cw + S(P["pad"] * 0.95)
-    tw = x1 - S(P["pad"] * 0.8) - tx
-    title_top = y0 + S(P["pad"] * 1.6)
+    tx = cover_x + cw + S(P["pad"] * 1.5)
+    tw = min(x1 - pad - tx, S(P["text_max"]))
+    stats_h = S(P["snum"]) * 1.05 + S(P["lab"]) * 1.2
+    stats_y = y1 - S(P["pad"] * 1.1) - stats_h
+    divider_y = stats_y - S(P["pad"] * 0.7)
+    title_top = y0 + S(P["pad"] * 1.25)
     bh = S(P["badge"])
-    title_room = divider_y - S(P["pad"] * 0.7) - bh - S(18) - title_top
+    title_room = divider_y - S(P["pad"] * 0.6) - bh - S(16) - title_top
     title = " ".join(str(entry.get("title") or "Без названия").split())
     font, fsize, lines = _fit_title(title, "bold", P["tmax"], P["tmin"], tw, title_room, P["tl"])
     lh = S(fsize) * 1.16
     d = ImageDraw.Draw(img)
     for i, line in enumerate(lines):
         d.text((tx, title_top + i * lh), line, font=font, fill=WHITE + (255,), anchor="la")
-    badge_y = title_top + len(lines) * lh + S(16)
-    _badge(img, tx, badge_y, subject, bh, tw)
+    _badge(img, tx, title_top + len(lines) * lh + S(14), subject, bh, tw)
 
-    if wide:                                  # статистика на всю ширину карточки
-        tx, tw = x0 + pad + S(6), x1 - x0 - 2 * pad - S(6)
     d = ImageDraw.Draw(img)
-    line = _hgradient((int(tw), max(1, S(1.2))), _rgba(accent, 150), _rgba(accent, 0))
-    img.alpha_composite(line, (int(tx), int(divider_y)))
+    d.line((tx, divider_y, tx + tw, divider_y), fill=(140, 190, 255, 45), width=max(1, S(1)))
     half = tw / 2
     opens, likes = int(entry.get("opens", 0) or 0), int(entry.get("likes", 0) or 0)
-    _stat(img, tx, stats_y, half - S(10), "eye", opens, _plural(opens, "открытие", "открытия", "открытий"),
-          P["num"], P["lab"], S(P["icon"]))
+    _stat(img, tx, stats_y, half - S(12), "eye", opens, _plural(opens, "открытие", "открытия", "открытий"),
+          P["snum"], P["lab"], S(P["icon"]))
     sep_x = tx + half
     d = ImageDraw.Draw(img)
     d.line((sep_x, stats_y + S(2), sep_x, stats_y + stats_h - S(2)), fill=(255, 255, 255, 40), width=S(1))
-    _stat(img, sep_x + S(14), stats_y, half - S(14), "heart", likes, _plural(likes, "лайк", "лайка", "лайков"),
-          P["num"], P["lab"], S(P["icon"] * 0.9))
+    _stat(img, sep_x + S(16), stats_y, half - S(16), "heart", likes, _plural(likes, "лайк", "лайка", "лайков"),
+          P["snum"], P["lab"], S(P["icon"] * 0.9))
 
 
 # ---------------------------------------------------------------- шапка и подвал
 def _logo(img, cx, cy, r):
     _blurred(img, (cx - r * 1.5, cy - r * 1.5, cx + r * 1.5, cy + r * 1.5), r * 0.22,
              lambda d, ox, oy: d.ellipse((cx - r * 1.08 + ox, cy - r * 1.08 + oy, cx + r * 1.08 + ox,
-                                          cy + r * 1.08 + oy), outline=(40, 150, 255, 230), width=int(r * 0.12)))
+                                          cy + r * 1.08 + oy), outline=(40, 150, 255, 140), width=int(r * 0.08)))
     src = None
     for path, crop in LOGO_SOURCES:
         if path.is_file():
@@ -665,8 +609,6 @@ def _header(img, updated: str):
     tx = S(MARGIN + 190)
     ft = _font("bold", 70)
     base = S(112)
-    _blurred(img, (tx, base - S(80), tx + S(620), base + S(20)), S(10), lambda dd, ox, oy: dd.text(
-        (tx + ox + _text_w("Adasan ", ft), base + oy), "Library", font=ft, fill=(40, 150, 255, 200), anchor="ls"))
     d = ImageDraw.Draw(img)
     d.text((tx, base), "Adasan ", font=ft, fill=WHITE + (255,), anchor="ls")
     lx = tx + _text_w("Adasan ", ft)
@@ -676,8 +618,9 @@ def _header(img, updated: str):
     ImageDraw.Draw(mask).text((0, S(80)), "Library", font=ft, fill=255, anchor="ls")
     img.paste(grad, (int(lx), int(base - S(80))), mask)
     d = ImageDraw.Draw(img)
-    end = _tracked(d, (tx + S(3), S(162)), "TOP-5 ПОПУЛЯРНЫХ КНИГ", _font("semi", 24),
-                   (196, 214, 240, 255), S(4.5))
+    _icon_book(d, tx + S(20), S(154), S(40), (110, 200, 255, 255))
+    end = _tracked(d, (tx + S(56), S(164)), "TOP-5 ПОПУЛЯРНЫХ КНИГ", _font("semi", 24),
+                   (196, 214, 240, 255), S(3.5))
     line = _hgradient((int(end - tx + S(60)), S(2)), (80, 170, 255, 200), (80, 170, 255, 0))
     img.alpha_composite(line, (int(tx), S(184)))
 
@@ -686,8 +629,6 @@ def _header(img, updated: str):
     pw, ph = S(104), S(38)
     px1, py0 = S(W - MARGIN), S(44)
     px0 = px1 - pw
-    _blurred(img, (px0, py0, px1, py0 + ph), S(8), lambda dd, ox, oy: dd.rounded_rectangle(
-        (px0 + ox, py0 + oy, px1 + ox, py0 + ph + oy), ph / 2, outline=(40, 230, 150, 150), width=S(3)))
     d = ImageDraw.Draw(img)
     d.rounded_rectangle((px0, py0, px1, py0 + ph), ph / 2, fill=(6, 52, 44, 235),
                         outline=(52, 222, 150, 220), width=S(1.4))
@@ -713,17 +654,15 @@ def _italic_text(img, xy, text, font, fill, shear=0.2):
 
 
 def _footer(img, y0, total_books, total_opens):
-    box = (S(MARGIN), y0, S(W - MARGIN), y0 + S(112))
-    _glass_panel(img, box, S(24), BLUE, glow=0.3, fill_top=(20, 42, 86, 210), fill_bottom=(8, 20, 46, 225))
+    box = (S(MARGIN), y0, S(W - MARGIN), y0 + S(106))
+    _glass_panel(img, box, S(22), BLUE, glow=0, fill_top=(20, 42, 86, 210), fill_bottom=(8, 20, 46, 225))
     d = ImageDraw.Draw(img)
-    cy = y0 + S(56)
+    cy = y0 + S(53)
     lab, val = _font("regular", 18), _font("bold", 30)
     cols = [S(MARGIN + 36), S(MARGIN + 290), S(MARGIN + 560)]
 
     def block(x, icon, label, value):
         isz = S(48)
-        _blurred(img, (x, cy - isz, x + isz, cy + isz), S(6), lambda dd, ox, oy: icon(
-            dd, x + isz / 2 + ox, cy + oy, isz, (60, 160, 255, 200)))
         icon(ImageDraw.Draw(img), x + isz / 2, cy, isz, (110, 200, 255, 255))
         dd = ImageDraw.Draw(img)
         dd.text((x + isz + S(20), cy - S(4)), label, font=lab, fill=MUTED + (255,), anchor="ls")
@@ -735,18 +674,14 @@ def _footer(img, y0, total_books, total_opens):
         d.line((sx, cy - S(32), sx, cy + S(32)), fill=(255, 255, 255, 38), width=S(1))
     isz = S(40)
     x = cols[2]
-    _blurred(img, (x, cy - isz, x + isz, cy + isz), S(6), lambda dd, ox, oy: _icon_plane(
-        dd, x + isz / 2 + ox, cy + oy, isz, (60, 160, 255, 200)))
     _icon_plane(ImageDraw.Draw(img), x + isz / 2, cy, isz, (110, 200, 255, 255))
     d = ImageDraw.Draw(img)
     d.text((x + isz + S(18), cy), "@LIBRARY_ADASAN", font=_font("semi", 21), fill=WHITE + (255,), anchor="lm")
     rx = S(W - MARGIN - 36)
-    _italic_text(img, (rx, cy - S(2)), "Учись. Исследуй. Развивайся.", _font("regular", 17), (205, 222, 245, 255))
+    _italic_text(img, (rx, cy + S(6)), "Учись. Исследуй. Развивайся.", _font("regular", 17), (205, 222, 245, 255))
     d = ImageDraw.Draw(img)
-    swoosh = [(rx - S(240) + i * S(240) / 30, cy + S(14) - math.sin(i / 30 * math.pi) * S(4)) for i in range(31)]
+    swoosh = [(rx - S(240) + i * S(240) / 30, cy + S(20) - math.sin(i / 30 * math.pi) * S(4)) for i in range(31)]
     d.line(swoosh, fill=(90, 180, 255, 170), width=S(1.6))
-    d.text((rx, cy + S(34)), "ADASAN · MEDICAL LIBRARY", font=_font("semi", 12), fill=(110, 140, 185, 255),
-           anchor="rs")
 
 
 # ---------------------------------------------------------------- сборка
@@ -756,9 +691,11 @@ def render(entries: list[dict[str, Any]], total_opens: int, total_books: int | N
     title, opens, likes, category, cover_message_id / cover_path."""
     entries = list(entries[:5])
     n = len(entries)
-    header_h, row1_h, row2_h, gap, footer_h = 214, 392, 372, 24, 112
-    rows_h = row1_h + (gap + row2_h if n > 2 else 0)
-    H = header_h + rows_h + 30 + footer_h + 34
+    header_h, row1_h, grid_h, gap, footer_h = 210, 384, 290, 22, 106
+    k = max(0, n - 1)                       # места 2–5 в сетке по два в ряд
+    grid_rows = (k + 1) // 2
+    rows_h = row1_h + grid_rows * (gap + grid_h)
+    H = header_h + rows_h + 28 + footer_h + 34
     img = _background(S(W), S(H))
 
     tz = timezone(timedelta(hours=5))                     # Алматы / Астана
@@ -767,22 +704,18 @@ def render(entries: list[dict[str, Any]], total_opens: int, total_books: int | N
 
     inner = W - 2 * MARGIN
     y = header_h
-    if n == 1:
+    if n:
         _book_card(img, (S(MARGIN), S(y), S(W - MARGIN), S(y + row1_h)), entries[0], 1, "xl")
-    elif n >= 2:
-        w1 = inner * 0.535
-        _book_card(img, (S(MARGIN), S(y), S(MARGIN + w1), S(y + row1_h)), entries[0], 1, "xl")
-        _book_card(img, (S(MARGIN + w1 + gap), S(y + 14), S(W - MARGIN), S(y + row1_h - 14)), entries[1], 2, "l")
-    if n > 2:
-        y2 = y + row1_h + gap
-        k = n - 2
-        cw = (inner - gap * (k - 1)) / k
-        for i in range(k):
-            x = MARGIN + i * (cw + gap)
-            _book_card(img, (S(x), S(y2), S(x + cw), S(y2 + row2_h)), entries[2 + i], 3 + i,
-                       "m" if k == 3 else "l")
+    cw = (inner - gap) / 2
+    for i in range(k):
+        row, col = divmod(i, 2)
+        x = MARGIN + col * (cw + gap)
+        if i == k - 1 and k % 2:                          # одинокая карточка в последнем ряду — по центру
+            x = MARGIN + (inner - cw) / 2
+        yy = y + row1_h + gap + row * (grid_h + gap)
+        _book_card(img, (S(x), S(yy), S(x + cw), S(yy + grid_h)), entries[1 + i], 2 + i, "m")
 
-    _footer(img, S(header_h + rows_h + 30), total_books if total_books is not None else 0, total_opens)
+    _footer(img, S(header_h + rows_h + 28), total_books if total_books is not None else 0, total_opens)
 
     out = img.convert("RGB").resize((int(W * OUT_SCALE), int(H * OUT_SCALE)), Image.Resampling.LANCZOS)
     buf = io.BytesIO()

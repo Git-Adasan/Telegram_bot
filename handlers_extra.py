@@ -4,7 +4,9 @@
 и если бы поиск стоял выше, отзыв ушёл бы в поиск книг.
 """
 
+import asyncio
 import random
+import re
 import time
 from datetime import datetime
 
@@ -17,7 +19,7 @@ from book_cards import _vol_label, search_book_groups, send_book_card
 from books import BOOKS_DB
 from buttons import LABELS, is_button
 from core import ADMIN_ID, bot, dp, logger
-from database import get_user_profile, is_banned
+from database import get_total_users, get_user_profile, is_banned
 from keyboards import BOT_INFO, menu_button
 from series import _plain_name
 from subjects import subject_title
@@ -32,7 +34,8 @@ LANG_UI_NAMES = {"kz": "🇰🇿 Қазақша", "ru": "🇷🇺 Русский
 _LEVELS = (0, 5, 20, 50)          # сколько книг открыть для уровня 0 / 1 / 2 / 3
 
 
-def _profile_text(uid):
+def _profile_data(uid):
+    """Статистика и уровень из базы: одни и те же числа для текста и для картинки."""
     lang = user_lang(uid)
     p = get_user_profile(uid)
     since, days = "—", 0
@@ -43,11 +46,69 @@ def _profile_text(uid):
         except ValueError:
             pass
     level = max(i for i, need in enumerate(_LEVELS) if p["opened"] >= need)
+    return lang, p, since, days, level
+
+
+def _profile_text(uid):
+    lang, p, since, days, level = _profile_data(uid)
     badge = tl(lang, f"badge_{level}")
     if level + 1 < len(_LEVELS):
         badge += tl(lang, "badge_next", left=_LEVELS[level + 1] - p["opened"])
     return tl(lang, "profile", lang=LANG_UI_NAMES[lang], since=since, days=days, opened=p["opened"],
               favs=p["favs"], searches=p["searches"], votes=p["votes"], wishes=p["wishes"], badge=badge)
+
+
+async def _user_avatar(uid):
+    """Текущее фото профиля Telegram (байты) или None, если фото нет или оно скрыто."""
+    try:
+        photos = await bot.get_user_profile_photos(uid, limit=1)
+        if not photos.total_count or not photos.photos:
+            return None
+        sizes = photos.photos[0]                       # размеры по возрастанию
+        size = next((s for s in sizes if s.width >= 320), sizes[-1])
+        return (await bot.download(size.file_id)).read()
+    except Exception as exc:
+        logger.info("Аватар %s не получен: %s", uid, exc)
+        return None
+
+
+def _profile_card_data(uid, user, avatar):
+    lang, p, since, days, level = _profile_data(uid)
+    badge = re.sub(r"<[^>]+>", "", tl(lang, f"badge_{level}"))
+    head, _, name = badge.partition(":")
+    if level + 1 < len(_LEVELS):
+        lo, hi = _LEVELS[level], _LEVELS[level + 1]
+        progress = (p["opened"] - lo) / (hi - lo)
+        note = tl(lang, "badge_next", left=hi - p["opened"])
+    else:
+        progress, note = 1.0, {"kz": "Ең жоғары деңгейге жеттіңіз", "ru": "Достигнут высший уровень",
+                               "en": "Top level reached"}[lang]
+    return {
+        "name": user.full_name, "username": user.username, "avatar": avatar,
+        "lang": lang, "lang_name": LANG_UI_NAMES[lang], "since": since, "days": days,
+        "opened": p["opened"], "favs": p["favs"], "searches": p["searches"],
+        "votes": p["votes"], "wishes": p["wishes"], "total_users": get_total_users(),
+        "level_head": head, "level_name": name, "level_next": note, "progress": progress,
+        "btn_fav": LABELS["favorites"][lang], "btn_history": LABELS["history"][lang],
+        "btn_lang": tl(lang, "btn_lang"), "btn_feedback": tl(lang, "btn_feedback"),
+        "btn_menu": LABELS["menu"][lang],
+    }
+
+
+async def send_profile(chat_id, user):
+    """Карточка профиля картинкой; если отрисовка не удалась — прежний текст."""
+    uid = user.id
+    keyboard = _profile_keyboard(uid)
+    try:
+        from stats_render.profile_card import render as render_profile
+        avatar = await _user_avatar(uid)
+        png = await asyncio.to_thread(render_profile, _profile_card_data(uid, user, avatar))
+        await bot.send_photo(chat_id, types.BufferedInputFile(png, filename="profile.png"),
+                             caption=f"👤 <b>{esc(user.full_name)}</b>", parse_mode="HTML",
+                             reply_markup=keyboard)
+    except Exception as exc:
+        logger.warning("Карточка профиля не отрисована: %s", exc)
+        await bot.send_message(chat_id, _profile_text(uid), parse_mode="HTML", reply_markup=keyboard)
 
 
 def _profile_keyboard(uid):
@@ -64,15 +125,13 @@ def _profile_keyboard(uid):
 @dp.message(Command("profile", "me"))
 @dp.message(is_button("profile"))
 async def profile_command(message: types.Message):
-    uid = message.from_user.id
-    await message.answer(_profile_text(uid), parse_mode="HTML", reply_markup=_profile_keyboard(uid))
+    await send_profile(message.chat.id, message.from_user)
 
 
 @dp.callback_query(F.data == "go_profile")
 async def profile_callback(callback: types.CallbackQuery):
-    uid = callback.from_user.id
     await callback.answer()
-    await callback.message.answer(_profile_text(uid), parse_mode="HTML", reply_markup=_profile_keyboard(uid))
+    await send_profile(callback.message.chat.id, callback.from_user)
 
 
 @dp.callback_query(F.data == "go_history")
