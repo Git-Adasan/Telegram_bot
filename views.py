@@ -1,8 +1,8 @@
-"""Готовые «экраны»: избранное и «Популярное» (картинка топ-5 за прошлую неделю, пересобирается раз в неделю)."""
+"""Готовые «экраны»: избранное и «Популярное» (картинка топ-5 за всё время, пересобирается раз в неделю)."""
 
 import asyncio
 import os
-from datetime import date, timedelta
+from datetime import timedelta
 from aiogram import types
 from aiogram.types import InlineKeyboardButton
 from aiogram.types import InlineKeyboardMarkup
@@ -55,7 +55,7 @@ async def send_favorites(message: types.Message, uid=None):
 # ---------- Популярное ----------
 def popular_week(today=None):
     """Прошлая полная неделя (пн–вс по времени Казахстана): ('YYYY-MM-DD' понедельника,
-    'YYYY-MM-DD' следующего понедельника). Всю неделю «Популярное» показывает один и тот же топ."""
+    'YYYY-MM-DD' следующего понедельника). Ключ кэша картинки: меняется в понедельник."""
     today = today or kz_today()
     this_monday = today - timedelta(days=today.weekday())
     return (this_monday - timedelta(days=7)).isoformat(), this_monday.isoformat()
@@ -198,13 +198,7 @@ _popular_cache = {"week": None, "file_id": None, "keyboard": None, "caption": ""
 
 _popular_lock = asyncio.Lock()           # одновременные /popular не рисуют картинку по нескольку раз
 
-_CAPTION_WEEK = "📚 Adasan Library · TOP-5\n📊 Өткен апта · Прошлая неделя: {a}–{b}"
-_CAPTION_ALL = "📚 Adasan Library · TOP-5\n📊 Барлық уақыт · За всё время"
-
-def _week_label(week):
-    since, until = week
-    last = date.fromisoformat(until) - timedelta(days=1)
-    return date.fromisoformat(since).strftime("%d.%m"), last.strftime("%d.%m.%Y")
+_POPULAR_CAPTION = "📚 Adasan Library · TOP-5\n📊 Статистика за всё время"
 
 async def _send_popular_from_cache(bot, chat_id) -> bool:
     """Шлёт готовый топ-5 по file_id (без запросов к базе, без обложек и без рендера)."""
@@ -248,7 +242,7 @@ async def send_popular(message: types.Message, force: bool = False):
                 pass
 
 async def refresh_popular_weekly(bot, chat_id):
-    """Вызывается раз в неделю (main.popular_weekly_loop): собирает топ прошлой недели,
+    """Вызывается раз в неделю (main.popular_weekly_loop): заново собирает топ по свежей статистике,
     присылает его админу и кладёт в кэш, чтобы пользователи сразу получали готовую картинку."""
     await bot.send_message(chat_id, "🗓 Новая неделя: обновил TOP-5 популярных книг 👇")
     await _send_popular_build(bot, chat_id, force=True)
@@ -258,12 +252,8 @@ async def _send_popular_build(bot, chat_id, force: bool = False):
         if not force and await _send_popular_from_cache(bot, chat_id):   # пока ждали, кто-то уже обновил кэш
             return
         week = popular_week()
-        entries = get_top_entries(5, *week)
-        a, b = _week_label(week)
-        caption, totals = _CAPTION_WEEK.format(a=a, b=b), week
-        if not entries:                                  # за неделю никто ничего не открывал — показываем за всё время
-            entries = get_top_entries(5)
-            caption, totals = _CAPTION_ALL, (None, None)
+        entries = get_top_entries(5)
+        caption = _POPULAR_CAPTION
         if force:                                        # дать обложкам без фото ещё одну попытку
             for e in entries:
                 _cover_miss.discard(e.get("cover_message_id"))
@@ -284,7 +274,7 @@ async def _send_popular_build(bot, chat_id, force: bool = False):
                 logger.warning("Не удалось обновить кэш обложек: %s", cover_error)
             attach_post_views(entries)                   # без Telethon — последние известные или ничего
 
-            png = await asyncio.to_thread(render_top_image, entries, get_total_book_opens(*totals))
+            png = await asyncio.to_thread(render_top_image, entries, get_total_book_opens())
             sent = await bot.send_photo(
                 chat_id,
                 types.BufferedInputFile(png, filename="adasan_library_top5.png"),
