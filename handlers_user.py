@@ -472,10 +472,7 @@ async def open_subject(message: types.Message):
     await send_subject_menu(message.chat.id, SUBJECTS[message.text.lower()], uid=message.from_user.id)
 
 
-@dp.message(is_button("legacy_subjects"))
+@dp.message(is_button("subjects"))
 async def all_subjects_button(message: types.Message):
-    """Кнопку «Все предметы» убрали из клавиатуры, но у части пользователей она ещё висит:
-    показываем каталог и сразу подсовываем обновлённую клавиатуру."""
+    """«📚 Предметы» (и старая «📋 Все предметы»): список всех предметов кнопками под сообщением."""
     await send_catalog(message)
-    lang = get_lang(message.from_user.id)
-    await message.answer(tl(user_lang(message.from_user.id), "keyboard_ready"), reply_markup=main_menu_keyboard(lang))

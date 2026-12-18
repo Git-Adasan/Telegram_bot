@@ -41,39 +41,17 @@ def back_menu_row(lang, callback_data):
 # =========================
 # КЛАВИАТУРЫ
 # =========================
-_KEYBOARD_SUBJECTS = {
-    "kz": [
-        ("🔬 Гистология", "🦴 Анатомия"), ("🧪 Биохимия", "⚡ Физиология"),
-        ("🏥 Ішкі аурулар", "🔥 Патфиз"), ("🔭 Патанат", "🗺 Топанат"),
-        ("💊 Фармакология", "🦠 Микробиология"), ("🧬 Генетика", "⚗️ Биофизика"),
-        ("📜 Тарих", "✂️ Хирургия"),
-    ],
-    "ru": [
-        ("🔬 Гистология", "🦴 Анатомия"), ("🧪 Биохимия", "⚡ Физиология"),
-        ("🏥 Внутренние болезни", "🔥 Патофизиология"), ("🔭 Патанатомия", "🗺 Топографическая анатомия"),
-        ("💊 Фармакология", "🦠 Микробиология"), ("🧬 Генетика", "⚗️ Биофизика"),
-        ("📜 История Казахстана", "✂️ Хирургия"),
-    ],
-    "en": [
-        ("🔬 Histology", "🦴 Anatomy"), ("🧪 Biochemistry", "⚡ Physiology"),
-        ("🏥 Internal Medicine", "🔥 Pathophysiology"), ("🔭 Pathoanatomy", "🗺 Topographic Anatomy"),
-        ("💊 Pharmacology", "🦠 Microbiology"), ("🧬 Genetics", "⚗️ Biophysics"),
-        ("📜 Kazakhstan History", "✂️ Surgery"),
-    ],
-}
-
-
 def main_menu_keyboard(lang="kz"):
-    """Нижняя клавиатура: быстрые действия СВЕРХУ (их нажимают чаще всего), потом 14 предметов."""
+    """Нижняя клавиатура в 4 ряда. 14 предметов были здесь же (13 рядов, пол-экрана телефона),
+    теперь они открываются кнопкой «📚 Предметы» списком под сообщением (каталог)."""
     lang = _lang(lang)
     L = lambda key: KeyboardButton(text=LABELS[key][lang])          # noqa: E731
     rows = [
-        [L("popular"), L("favorites")],
-        [L("random"), L("history")],
+        [L("subjects"), L("popular")],
+        [L("favorites"), L("random")],
+        [L("history"), L("profile"), L("upload")],
+        [L("menu"), L("lang"), L("help")],
     ]
-    rows += [[KeyboardButton(text=a), KeyboardButton(text=b)] for a, b in _KEYBOARD_SUBJECTS[lang]]
-    rows.append([L("profile"), L("upload")])
-    rows.append([L("menu"), L("lang"), L("help")])
     return ReplyKeyboardMarkup(
         keyboard=rows,
         resize_keyboard=True,

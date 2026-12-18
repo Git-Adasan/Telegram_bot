@@ -5,7 +5,8 @@
 """
 
 LABELS = {
-    "popular":   {"kz": "🔥 Танымал",         "ru": "🔥 Популярное",         "en": "🔥 Popular"},
+    "subjects":  {"kz": "📚 Пәндер",           "ru": "📚 Предметы",           "en": "📚 Subjects"},
+    "popular":  {"kz": "🔥 Танымал",         "ru": "🔥 Популярное",         "en": "🔥 Popular"},
     "favorites": {"kz": "⭐ Таңдауларым",      "ru": "⭐ Избранное",          "en": "⭐ Favorites"},
     "history":   {"kz": "📖 Іздеу тарихы",     "ru": "📖 История поиска",     "en": "📖 Search history"},
     "upload":    {"kz": "📤 Материал жіберу",  "ru": "📤 Отправить материал", "en": "📤 Submit material"},
@@ -28,7 +29,7 @@ PLACEHOLDER = {
 LEGACY = {
     "favorites": {"⭐ Таңдаулылар"},
     "history": {"📖 История"},
-    "legacy_subjects": {"📋 Барлық пәндер", "📋 Все предметы", "📋 All subjects"},   # кнопку убрали
+    "subjects": {"📋 Барлық пәндер", "📋 Все предметы", "📋 All subjects"},
 }
 
 
