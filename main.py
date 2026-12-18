@@ -2,11 +2,12 @@
 
 import asyncio
 import os
+from datetime import datetime, timedelta
 
 from admin_tools import apply_helper_commands
 from backup import auto_restore_if_fresh, backup_loop, make_backup
 from core import ADMIN_ID, bot, dp, logger
-from database import compact_stats, helper_ids, prune_misses
+from database import KZ_TZ, compact_stats, helper_ids, prune_book_opens, prune_misses
 from keyboards import BOT_INFO
 
 # Модули с обработчиками подключаются В ЭТОМ ПОРЯДКЕ: aiogram отдаёт сообщение первому подошедшему обработчику.
@@ -32,9 +33,34 @@ async def stats_compaction_loop():
             if moved:
                 logger.info(f"Статистика: свёрнуто {moved} старых строк в архив")
             await asyncio.to_thread(prune_misses)        # заодно чистим старые ненайденные запросы
+            await asyncio.to_thread(prune_book_opens)    # и открытия книг по дням старше 120 дней
         except Exception as e:
             logger.warning(f"Не удалось сжать статистику: {e}")
         await asyncio.sleep(24 * 3600)
+
+# =========================
+# «ПОПУЛЯРНОЕ» РАЗ В НЕДЕЛЮ
+# =========================
+def seconds_until_next_week(now=None):
+    """Сколько ждать до ближайшего понедельника 00:05 по времени Казахстана."""
+    now = now or datetime.now(KZ_TZ)
+    monday = (now - timedelta(days=now.weekday())).replace(hour=0, minute=5, second=0, microsecond=0)
+    if monday <= now:
+        monday += timedelta(days=7)
+    return (monday - now).total_seconds()
+
+async def popular_weekly_loop():
+    """В ночь на понедельник собирает TOP-5 прошлой недели и присылает админу.
+    Картинка остаётся в кэше, пользователи всю неделю получают её сразу."""
+    from views import refresh_popular_weekly
+    while True:
+        await asyncio.sleep(seconds_until_next_week())
+        try:
+            await refresh_popular_weekly(bot, ADMIN_ID)
+            logger.info("TOP-5 недели обновлён")
+        except Exception as e:
+            logger.warning(f"TOP-5 недели не обновился: {e}")
+        await asyncio.sleep(60)                  # не сработать дважды в ту же минуту
 
 # =========================
 # MAIN
@@ -99,6 +125,7 @@ async def main():
     await auto_restore_if_fresh()          # диск обнулился после деплоя? — достаём закреплённую копию
     backup_task = asyncio.create_task(backup_loop())
     compact_task = asyncio.create_task(stats_compaction_loop())
+    popular_task = asyncio.create_task(popular_weekly_loop())
 
     logger.info("✅ Бот запущен!")
     try:
@@ -111,6 +138,7 @@ async def main():
     finally:
         backup_task.cancel()
         compact_task.cancel()
+        popular_task.cancel()
         try:                                # последняя копия перед остановкой (деплой/перезапуск)
             await asyncio.wait_for(make_backup(), timeout=20)
         except Exception as e:

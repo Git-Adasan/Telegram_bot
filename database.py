@@ -5,7 +5,7 @@ import os
 import re
 import sqlite3
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from core import ADMIN_ID, DB_PATH, logger
 
@@ -98,6 +98,7 @@ def init_db():
     c.execute(_ARCHIVE_DDL)
     c.execute(_MISS_DDL)
     c.execute(_WISH_DDL)
+    _ensure_opens_daily(c)
     _ensure_indexes(c)
     conn.commit()
     conn.close()
@@ -120,6 +121,43 @@ def _ensure_indexes(c):
             c.execute(sql)
         except sqlite3.OperationalError as e:          # таблицы/колонки может не быть в очень старой базе
             logger.warning(f"Индекс не создан ({sql.split(' ON ')[0]}): {e}")
+
+# Открытия книг по дням. book_stats хранит только сумму за всё время, а «Популярное»
+# считает топ за прошлую неделю. Дни — по времени Казахстана (UTC+5).
+KZ_TZ = timezone(timedelta(hours=5))
+OPENS_KEEP_DAYS = 120         # старше этого строки удаляются (prune_book_opens)
+
+_OPENS_DDL = """CREATE TABLE IF NOT EXISTS book_opens_daily (
+    day TEXT NOT NULL,
+    book_url TEXT NOT NULL,
+    opens INTEGER NOT NULL,
+    PRIMARY KEY (day, book_url)
+)"""
+
+def kz_today():
+    return datetime.now(KZ_TZ).date()
+
+def _ensure_opens_daily(c):
+    """Создаёт таблицу. Если она пустая (первый запуск или /restore старой копии), заполняет
+    последние 14 дней из истории: там одна строка на человека и книгу, поэтому повторные
+    открытия того же человека не учтены, но первая неделя не будет пустой."""
+    c.execute(_OPENS_DDL)
+    if c.execute("SELECT 1 FROM book_opens_daily LIMIT 1").fetchone() is None:
+        since = (kz_today() - timedelta(days=14)).isoformat()
+        c.execute("""INSERT OR IGNORE INTO book_opens_daily (day, book_url, opens)
+                     SELECT SUBSTR(opened_at, 1, 10), book_url, COUNT(*) FROM book_history
+                     WHERE opened_at >= ? AND book_url IS NOT NULL AND book_url != ''
+                     GROUP BY 1, 2""", (since,))
+
+def prune_book_opens(keep_days=OPENS_KEEP_DAYS):
+    conn = sqlite3.connect(DB_PATH)
+    try:
+        cutoff = (kz_today() - timedelta(days=keep_days)).isoformat()
+        n = conn.execute("DELETE FROM book_opens_daily WHERE day < ?", (cutoff,)).rowcount
+        conn.commit()
+        return n
+    finally:
+        conn.close()
 
 # Кто заблокировал бота: таким рассылка больше не отправляется (вернётся после /start).
 _BLOCKED_DDL = """CREATE TABLE IF NOT EXISTS bot_blocked (
@@ -663,16 +701,42 @@ def record_book_open(book_url, book_name, subject_code, lang):
            ON CONFLICT(book_url) DO UPDATE SET opens = opens + 1, book_name = excluded.book_name""",
         (book_url, book_name, subject_code, lang)
     )
+    c.execute(
+        """INSERT INTO book_opens_daily (day, book_url, opens) VALUES (?,?,1)
+           ON CONFLICT(day, book_url) DO UPDATE SET opens = opens + 1""",
+        (kz_today().isoformat(), book_url)
+    )
     conn.commit()
     conn.close()
 
-def get_top_books(limit=10):
+def get_top_books(limit=10, since=None, until=None):
+    """Без since/until — за всё время (book_stats). С ними — открытия за дни since <= day < until
+    ('YYYY-MM-DD'), название книги берётся из book_stats."""
     conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
-    c.execute("SELECT book_url, book_name, opens FROM book_stats ORDER BY opens DESC, book_name LIMIT ?", (limit,))
+    if since is None:
+        c.execute("SELECT book_url, book_name, opens FROM book_stats ORDER BY opens DESC, book_name LIMIT ?", (limit,))
+    else:
+        c.execute("""SELECT d.book_url, COALESCE(s.book_name, ''), SUM(d.opens) AS n
+                     FROM book_opens_daily d LEFT JOIN book_stats s ON s.book_url = d.book_url
+                     WHERE d.day >= ? AND d.day < ?
+                     GROUP BY d.book_url ORDER BY n DESC, 2 LIMIT ?""", (since, until, limit))
     rows = c.fetchall()
     conn.close()
     return rows
+
+def count_book_opens(since=None, until=None):
+    """Сколько раз открывали книги: за всё время или за дни since <= day < until."""
+    conn = sqlite3.connect(DB_PATH)
+    try:
+        if since is None:
+            row = conn.execute("SELECT COALESCE(SUM(opens), 0) FROM book_stats").fetchone()
+        else:
+            row = conn.execute("SELECT COALESCE(SUM(opens), 0) FROM book_opens_daily WHERE day >= ? AND day < ?",
+                               (since, until)).fetchone()
+        return int(row[0] or 0)
+    finally:
+        conn.close()
 
 def set_vote(user_id, book_url, vote):
     """vote = 1 или -1. Повторное нажатие той же кнопки снимает голос. Возвращает итоговый голос (1/-1/0)."""
