@@ -77,7 +77,10 @@ def main_menu_keyboard(lang="kz"):
     return ReplyKeyboardMarkup(
         keyboard=rows,
         resize_keyboard=True,
-        is_persistent=True,                       # клавиатура не пропадает, пока пользователь сам не скроет
+        # На телефоне меню занимало полэкрана: после нажатия кнопки оно сворачивается,
+        # снова открывается значком с квадратиками справа в поле ввода.
+        is_persistent=False,
+        one_time_keyboard=True,
         input_field_placeholder=PLACEHOLDER[lang],
     )
 
