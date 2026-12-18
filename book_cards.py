@@ -8,7 +8,7 @@ from aiogram.types import InlineKeyboardMarkup
 
 from books import BOOKS_DB, _DYN_NAMES
 from core import BASE_DIR, CHANNEL, bot, logger
-from festive import photo as festive_photo
+from festive import photo as festive_photo, send_cover as festive_cover
 from database import add_book_history, get_votes, record_book_open
 from keyboards import BOT_INFO, back_menu_row, menu_button, subject_inline
 from search_engine import search_books_multilingual
@@ -175,7 +175,9 @@ async def send_book_card(chat_id, uid, subject_code, lang, idx, head=None, extra
     source_chat = f"@{CHANNEL.lstrip('@')}"
     sent = False
     cover_id = book.get("photo_message_id")
-    if cover_id:
+    if cover_id and await festive_cover(chat_id, cover_id, caption, keyboard):
+        sent = True
+    elif cover_id:
         try:
             await bot.copy_message(chat_id=chat_id, from_chat_id=source_chat, message_id=int(cover_id),
                                    caption=caption, parse_mode="HTML", reply_markup=keyboard)
@@ -330,6 +332,8 @@ async def _send_cover_card(chat_id, cover_id, post_id, caption, keyboard):
     """Обложка + подпись + кнопки. Порядок как в карточке одной книги:
     копия обложки -> пересылка обложки + текст -> пост с книгой -> просто текст."""
     source_chat = f"@{CHANNEL.lstrip('@')}"
+    if cover_id and await festive_cover(chat_id, cover_id, caption, keyboard):
+        return "cover"
     if cover_id:
         try:
             await bot.copy_message(chat_id=chat_id, from_chat_id=source_chat, message_id=int(cover_id),

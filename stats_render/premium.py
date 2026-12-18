@@ -246,7 +246,9 @@ def render_favorites_image(entries: list[dict[str, Any]]) -> bytes:
     entries = entries[:30]
     width = 1500
     row_h = 82
-    height = max(560, 360 + row_h * max(1, len(entries)))
+    # строки начинаются на y=320; под последней нужен отступ до линии подвала (height-110) и
+    # сам подвал. Раньше высота была на ~70 px меньше, и последняя книга наезжала на @LIBRARY_ADASAN.
+    height = max(560, 320 + row_h * max(1, len(entries)) + 130)
     img = _gradient(width, height)
 
     img = img.convert("RGBA")

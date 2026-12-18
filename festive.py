@@ -20,16 +20,16 @@ import random
 from functools import lru_cache
 from datetime import datetime, timedelta, timezone
 
-from aiogram.types import FSInputFile
+from aiogram.types import BufferedInputFile, FSInputFile
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-from core import BASE_DIR, logger
+from core import ADMIN_ID, BASE_DIR, CHANNEL, bot, logger
 
 KZ_TZ = timezone(timedelta(hours=5))
 CACHE_DIR = os.path.join(BASE_DIR, "festive_cache")
 FONT_BOLD = os.path.join(BASE_DIR, "fonts", "DejaVuSans-Bold.ttf")
 FONT_REG = os.path.join(BASE_DIR, "fonts", "DejaVuSans.ttf")
-SS = 2                                   # рисуем в 2 раза крупнее и уменьшаем: ровные края
+SS = 1                                   # без увеличения: на хостинге 512 МБ, слой в 2× съедал 270 МБ
 
 # Стили: частицы, полоса внизу, фигурка, поздравление (казахский, русский) или None.
 THEMES = {
@@ -192,37 +192,39 @@ def _particles(kind, w, h, seed, dots=90, flakes=14, dot_alpha=(110, 210), flake
         big(d, x, y, r, rnd.randint(150, 230), max(1, int(r / 7)), rnd)
         placed += 1
     glow = layer.filter(ImageFilter.GaussianBlur(unit * 0.004))
-    return Image.alpha_composite(glow, layer)
+    glow.alpha_composite(layer)
+    return glow
 
 
 # ---------- полоса внизу ----------
 def _hills(w, h, seed, height, color, shade_color):
-    """Холмы вдоль нижнего края (сугроб, трава) из перекрывающихся эллипсов."""
+    """Холмы вдоль нижнего края (сугроб, трава) из перекрывающихся эллипсов.
+    Рисуется только нижняя полоса: возвращает (слой высотой hh, base внутри слоя, y слоя в картинке)."""
     rnd = random.Random(seed + 1)
-    layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    hh = int(h * height * 1.9) + 2
+    layer = Image.new("RGBA", (w, hh), (0, 0, 0, 0))
     d = ImageDraw.Draw(layer)
-    base = h * (1 - height)
+    base = hh - h * height
     x = -w * 0.05
     while x < w * 1.05:
         rw = rnd.uniform(0.06, 0.13) * w
         rh = rnd.uniform(0.5, 1.0) * height * h
         d.ellipse((x - rw, base - rh * 0.6, x + rw, base + rh * 1.6), fill=color + (255,))
         x += rw * 0.9
-    d.rectangle((0, base + height * h * 0.4, w, h), fill=color + (255,))
+    d.rectangle((0, base + height * h * 0.4, w, hh), fill=color + (255,))
     # тень над краем, чтобы полоса не сливалась со светлым фоном
-    shade = Image.new("RGBA", (w, h), shade_color + (0,))
+    shade = Image.new("RGBA", (w, hh), shade_color + (0,))
     shade.putalpha(layer.split()[3].point(lambda v: v * 0.6).filter(ImageFilter.GaussianBlur(h * 0.006)))
-    out = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    out = Image.new("RGBA", (w, hh), (0, 0, 0, 0))
     out.alpha_composite(shade, (0, int(-h * 0.004)))
     out.alpha_composite(layer)
-    return out, base
+    return out, base, h - hh
 
 
-def _meadow_flowers(layer, w, h, base, seed):
-    """Мелкие цветы на траве."""
+def _meadow_flowers(layer, w, h, base, seed, unit):
+    """Мелкие цветы на траве (h — высота слоя полосы, unit — размер всей картинки)."""
     rnd = random.Random(seed + 7)
     d = ImageDraw.Draw(layer)
-    unit = min(w, h)
     for _ in range(int(w / unit * 40)):
         x = rnd.uniform(0, w)
         y = rnd.uniform(base + (h - base) * 0.25, h - unit * 0.01)
@@ -252,11 +254,13 @@ def _ram_horn(d, cx, cy, s, col, lw):
 
 
 def _kz_band(w, h, seed, height):
-    """Бирюзовая полоса с золотым орнаментом, как на национальных узорах."""
+    """Бирюзовая полоса с золотым орнаментом, как на национальных узорах. Возвращает (слой, y слоя)."""
+    band_h = h * height
+    full_h = h
+    h = int(band_h * 1.25) + 2
     layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(layer)
-    base = h * (1 - height)
-    band_h = h - base
+    base = h - band_h
     d.rectangle((0, base, w, h), fill=(0, 160, 190, 255))
     gold = (255, 200, 60, 255)
     lw = max(2, int(band_h * 0.045))
@@ -272,20 +276,23 @@ def _kz_band(w, h, seed, height):
     ImageDraw.Draw(shade).rectangle((0, base - band_h * 0.08, w, base), fill=(0, 0, 0, 70))
     out = shade.filter(ImageFilter.GaussianBlur(band_h * 0.06))
     out.alpha_composite(layer)
-    return out, base
+    return out, full_h - h
 
 
 def _ground(kind, w, h, seed, height):
+    """Полоса внизу: (слой, y слоя в картинке)."""
     if kind == "snow":
-        return _hills(w, h, seed, height, (236, 244, 255), (150, 175, 210))[0]
+        layer, _, y = _hills(w, h, seed, height, (236, 244, 255), (150, 175, 210))
+        return layer, y
     if kind == "pink":
-        return _hills(w, h, seed, height, (255, 205, 222), (220, 120, 160))[0]
+        layer, _, y = _hills(w, h, seed, height, (255, 205, 222), (220, 120, 160))
+        return layer, y
     if kind == "grass":
-        layer, base = _hills(w, h, seed, height, (105, 185, 85), (40, 110, 40))
-        _meadow_flowers(layer, w, h, base, seed)
-        return layer
+        layer, base, y = _hills(w, h, seed, height, (105, 185, 85), (40, 110, 40))
+        _meadow_flowers(layer, w, layer.height, base, seed, min(w, h))
+        return layer, y
     if kind == "kz":
-        return _kz_band(w, h, seed, height)[0]
+        return _kz_band(w, h, seed, height)
     raise ValueError(kind)
 
 
@@ -452,7 +459,8 @@ def _scene(theme, w, h, seed, part_kw, ground_h, mascot_h, lift=0.35):
     x = int(w - sm.width - min(w, h) * 0.04)
     y = int(h - sm.height - h * ground_h * lift)
     over.alpha_composite(sm, (max(0, x), max(0, y)))
-    over.alpha_composite(_ground(t["ground"], w, h, seed, ground_h))
+    layer, y0 = _ground(t["ground"], w, h, seed, ground_h)
+    over.alpha_composite(layer, (0, max(0, y0)))
     return over
 
 
@@ -463,7 +471,8 @@ def decorate(img, theme="winter", seed=2027):
     w, h = W * SS, H * SS
     ground_h = 0.085 if THEMES[theme]["ground"] == "kz" else 0.05
     over = _scene(theme, w, h, seed, {}, ground_h, min(w, h) * 0.24)
-    over = over.resize((W, H), Image.LANCZOS)
+    if SS != 1:
+        over = over.resize((W, H), Image.LANCZOS)
     return Image.alpha_composite(base, over).convert("RGB")
 
 
@@ -485,7 +494,7 @@ def decorate_card(img, theme="winter", seed=2027):
     return out.convert("RGB")
 
 
-@lru_cache(maxsize=8)
+@lru_cache(maxsize=3)                    # ~10 МБ на слой: TOP-5, избранное, профиль
 def _card_overlay(theme, W, H, band, seed):
     """Праздничный слой карточки зависит только от стиля и размера: рисуем его один раз
     (около секунды), дальше карточки того же размера украшаются мгновенно."""
@@ -504,7 +513,7 @@ def _card_overlay(theme, W, H, band, seed):
     ground_frac = band * SS * (0.22 if t["text"] else 0.45) / h
     over = _scene(theme, w, h, seed, dict(dots=35, flakes=10, dot_alpha=(70, 150), flake_zone=zone, unit=unit),
                   ground_frac, band * SS * 1.0, lift=1.0)
-    return over.resize((W, H + band), Image.LANCZOS)
+    return over if SS == 1 else over.resize((W, H + band), Image.LANCZOS)
 
 
 def _greeting(img, text, top, band, theme):
@@ -553,3 +562,61 @@ def photo(path):
     except Exception as e:
         logger.warning(f"Праздничное фото ({theme}) не сделано ({path}): {e}")
         return FSInputFile(path)
+
+
+# ---------- обложки книг из канала ----------
+_cover_file_ids = {}        # (стиль, id поста с обложкой) -> file_id украшенного фото в Telegram
+
+
+async def _cover_bytes(cover_id):
+    """Фото обложки: из кэша Telethon (covers/cache), иначе через Bot API. Боту фото поста
+    недоступно напрямую, поэтому пост на миг пересылается админу (без звука) и сразу удаляется."""
+    for ext in ("jpg", "png", "webp"):
+        path = os.path.join(BASE_DIR, "covers", "cache", f"{cover_id}.{ext}")
+        if os.path.isfile(path):
+            with open(path, "rb") as f:
+                return f.read()
+    fwd = await bot.forward_message(ADMIN_ID, f"@{CHANNEL.lstrip('@')}", int(cover_id), disable_notification=True)
+    try:
+        if not fwd.photo:
+            return None
+        buf = await bot.download(fwd.photo[-1].file_id)
+        return buf.read()
+    finally:
+        try:
+            await fwd.delete()
+        except Exception:
+            pass
+
+
+async def send_cover(chat_id, cover_id, caption, keyboard):
+    """В праздник присылает обложку книги в оформлении стиля. True — отправлено;
+    False — праздника нет или не получилось (тогда вызывающий копирует пост как обычно)."""
+    import asyncio
+    theme = current_theme()
+    if not theme or not cover_id:
+        return False
+    key = (theme, int(cover_id))
+    try:
+        file_id = _cover_file_ids.get(key)
+        if file_id:
+            await bot.send_photo(chat_id, file_id, caption=caption, parse_mode="HTML", reply_markup=keyboard)
+            return True
+        raw = await _cover_bytes(cover_id)
+        if not raw:
+            return False
+
+        def _make():
+            out = io.BytesIO()
+            decorate(Image.open(io.BytesIO(raw)), theme).save(out, "JPEG", quality=90)
+            return out.getvalue()
+
+        jpg = await asyncio.to_thread(_make)
+        sent = await bot.send_photo(chat_id, BufferedInputFile(jpg, filename=f"cover_{cover_id}.jpg"),
+                                    caption=caption, parse_mode="HTML", reply_markup=keyboard)
+        if sent.photo:
+            _cover_file_ids[key] = sent.photo[-1].file_id
+        return True
+    except Exception as e:
+        logger.warning(f"Праздничная обложка {cover_id} не отправлена: {e}")
+        return False
