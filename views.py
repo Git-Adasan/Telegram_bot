@@ -9,7 +9,7 @@ from aiogram.types import InlineKeyboardMarkup
 
 from books import BOOKS_DB, find_book_by_url
 from core import API_HASH, API_ID, BASE_DIR, CHANNEL, TELETHON_READY, _telethon_lock, logger
-from festive import festive_png
+from festive import current_theme, festive_png
 from database import _mid_from_url, count_book_opens, get_favorites, get_top_books, get_votes, kz_today
 from series import series_info
 from keyboards import menu_button
@@ -194,8 +194,8 @@ def render_favorites_image(entries):
     from stats_render.premium import render_favorites_image as _render
     return festive_png(_render(entries))
 
-# Кэш готовой картинки: действует, пока не сменилась неделя (popular_week).
-_popular_cache = {"week": None, "file_id": None, "keyboard": None, "caption": ""}
+# Кэш готовой картинки: действует, пока не сменились неделя (popular_week) и праздничный стиль.
+_popular_cache = {"week": None, "theme": None, "file_id": None, "keyboard": None, "caption": ""}
 
 _popular_lock = asyncio.Lock()           # одновременные /popular не рисуют картинку по нескольку раз
 
@@ -204,7 +204,7 @@ _POPULAR_CAPTION = "📚 Adasan Library · TOP-5\n📊 Статистика за
 async def _send_popular_from_cache(bot, chat_id) -> bool:
     """Шлёт готовый топ-5 по file_id (без запросов к базе, без обложек и без рендера)."""
     c = _popular_cache
-    if not c["file_id"] or c["week"] != popular_week():
+    if not c["file_id"] or c["week"] != popular_week() or c["theme"] != current_theme():
         return False
     try:
         await bot.send_photo(chat_id, c["file_id"], caption=c["caption"])
@@ -252,7 +252,7 @@ async def _send_popular_build(bot, chat_id, force: bool = False):
     async with _popular_lock:
         if not force and await _send_popular_from_cache(bot, chat_id):   # пока ждали, кто-то уже обновил кэш
             return
-        week = popular_week()
+        week, theme = popular_week(), current_theme()
         entries = get_top_entries(5)
         caption = _POPULAR_CAPTION
         if force:                                        # дать обложкам без фото ещё одну попытку
@@ -297,4 +297,4 @@ async def _send_popular_build(bot, chat_id, force: bool = False):
         await bot.send_message(chat_id, "👇 Таңдаңыз / Выберите:", reply_markup=keyboard)
 
         if photo_file_id:                                  # кэшируем только удачный результат
-            _popular_cache.update(week=week, file_id=photo_file_id, keyboard=keyboard, caption=caption)
+            _popular_cache.update(week=week, theme=theme, file_id=photo_file_id, keyboard=keyboard, caption=caption)
