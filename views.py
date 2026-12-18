@@ -1,6 +1,7 @@
 """Готовые «экраны»: избранное и «Популярное» (картинка топ-5 за всё время, пересобирается раз в неделю)."""
 
 import asyncio
+import json
 import os
 from datetime import timedelta
 from aiogram import types
@@ -10,7 +11,7 @@ from aiogram.types import InlineKeyboardMarkup
 from books import BOOKS_DB, find_book_by_url
 from core import API_HASH, API_ID, BASE_DIR, CHANNEL, TELETHON_READY, _telethon_lock, logger
 from festive import current_theme, festive_png
-from database import _mid_from_url, count_book_opens, get_favorites, get_top_books, get_votes, kz_today
+from database import _mid_from_url, count_book_opens, get_favorites, get_top_books, get_votes, kv_get, kv_set, kz_today
 from series import series_info
 from keyboards import menu_button
 from texts import LANG_FLAGS, tl, user_lang
@@ -201,9 +202,38 @@ _popular_lock = asyncio.Lock()           # одновременные /popular �
 
 _POPULAR_CAPTION = "📚 Adasan Library · TOP-5\n📊 Статистика за всё время"
 
+_POPULAR_KV = "popular_cache"
+
+def _save_popular_cache():
+    """Готовая картинка хранится и в базе: после перезапуска бот не рисует её заново."""
+    c = _popular_cache
+    try:
+        kv_set(_POPULAR_KV, json.dumps({
+            "week": list(c["week"]), "theme": c["theme"], "file_id": c["file_id"], "caption": c["caption"],
+            "keyboard": c["keyboard"].model_dump(exclude_none=True),
+        }, ensure_ascii=False))
+    except Exception as e:
+        logger.warning("Кэш топ-5 не сохранён в базу: %s", e)
+
+def _load_popular_cache():
+    """Один раз после запуска достаёт картинку из базы (если она там есть)."""
+    c = _popular_cache
+    c["loaded"] = True
+    try:
+        raw = kv_get(_POPULAR_KV)
+        if not raw:
+            return
+        d = json.loads(raw)
+        c.update(week=tuple(d["week"]), theme=d["theme"], file_id=d["file_id"], caption=d["caption"],
+                 keyboard=InlineKeyboardMarkup.model_validate(d["keyboard"]))
+    except Exception as e:
+        logger.warning("Кэш топ-5 из базы не прочитан: %s", e)
+
 async def _send_popular_from_cache(bot, chat_id) -> bool:
     """Шлёт готовый топ-5 по file_id (без запросов к базе, без обложек и без рендера)."""
     c = _popular_cache
+    if not c["file_id"] and not c.get("loaded"):
+        _load_popular_cache()
     if not c["file_id"] or c["week"] != popular_week() or c["theme"] != current_theme():
         return False
     try:
@@ -298,3 +328,4 @@ async def _send_popular_build(bot, chat_id, force: bool = False):
 
         if photo_file_id:                                  # кэшируем только удачный результат
             _popular_cache.update(week=week, theme=theme, file_id=photo_file_id, keyboard=keyboard, caption=caption)
+            _save_popular_cache()

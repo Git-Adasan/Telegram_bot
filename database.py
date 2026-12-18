@@ -99,6 +99,7 @@ def init_db():
     c.execute(_MISS_DDL)
     c.execute(_WISH_DDL)
     _ensure_opens_daily(c)
+    c.execute(_KV_DDL)
     _ensure_indexes(c)
     conn.commit()
     conn.close()
@@ -156,6 +157,32 @@ def prune_book_opens(keep_days=OPENS_KEEP_DAYS):
         n = conn.execute("DELETE FROM book_opens_daily WHERE day < ?", (cutoff,)).rowcount
         conn.commit()
         return n
+    finally:
+        conn.close()
+
+# Небольшие служебные значения (например, готовая картинка TOP-5), которые должны пережить
+# перезапуск: лежат в базе, поэтому попадают в закреплённую резервную копию.
+_KV_DDL = """CREATE TABLE IF NOT EXISTS bot_kv (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+)"""
+
+def kv_get(key):
+    conn = sqlite3.connect(DB_PATH)
+    try:
+        conn.execute(_KV_DDL)
+        row = conn.execute("SELECT value FROM bot_kv WHERE key=?", (key,)).fetchone()
+        return row[0] if row else None
+    finally:
+        conn.close()
+
+def kv_set(key, value):
+    conn = sqlite3.connect(DB_PATH)
+    try:
+        conn.execute(_KV_DDL)
+        conn.execute("INSERT INTO bot_kv (key, value) VALUES (?, ?) "
+                     "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, value))
+        conn.commit()
     finally:
         conn.close()
 
