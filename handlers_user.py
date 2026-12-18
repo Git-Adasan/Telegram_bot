@@ -4,7 +4,6 @@ import asyncio
 import os
 from aiogram import types
 from aiogram.filters import Command
-from aiogram.types import FSInputFile
 from aiogram.types import InlineKeyboardButton
 from aiogram.types import InlineKeyboardMarkup
 
@@ -13,6 +12,7 @@ from book_cards import (booklist_header, booklist_inline, lang_inline, send_book
                         subject_book_count)
 from books import BOOKS_DB, _find_by_message_id
 from catalog import send_catalog
+from festive import photo as festive_photo
 from core import BASE_DIR, bot, dp, logger
 from database import (_mid_from_url, add_favorite, add_user, clear_book_history, get_book_history, get_favorites,
                       get_lang, remove_favorite_by_id, save_lang)
@@ -57,14 +57,14 @@ async def _edit(message, text, keyboard):
 async def send_welcome(chat_id, user, with_keyboard=False):
     """Главный экран: логотип + приветствие + кнопки. with_keyboard — заодно обновить нижнее меню."""
     lang = user_lang(user.id)
-    await bot.send_photo(chat_id=chat_id, photo=FSInputFile(LOGO), caption=welcome_text(lang, user.first_name),
+    await bot.send_photo(chat_id=chat_id, photo=festive_photo(LOGO), caption=welcome_text(lang, user.first_name),
                          parse_mode="HTML", reply_markup=start_inline(lang))
     if with_keyboard:
         await bot.send_message(chat_id, tl(lang, "keyboard_ready"), reply_markup=main_menu_keyboard(lang))
 
 
 async def ask_language(chat_id):
-    await bot.send_photo(chat_id=chat_id, photo=FSInputFile(LOGO), caption=CHOOSE_LANG_TEXT,
+    await bot.send_photo(chat_id=chat_id, photo=festive_photo(LOGO), caption=CHOOSE_LANG_TEXT,
                          parse_mode="HTML", reply_markup=lang_select_keyboard())
 
 
@@ -84,7 +84,7 @@ async def start(message: types.Message):
     is_new = add_user(user.id, user.username, user.first_name)
     if not await check_subscription(user.id):
         await message.answer_photo(
-            photo=FSInputFile(LOGO),
+            photo=festive_photo(LOGO),
             caption=("👋 <b>Сәлем! Привет! Hello!</b>\n\n"
                      "🔒 Ботты пайдалану үшін арнаға жазылыңыз.\n"
                      "Чтобы пользоваться ботом, подпишитесь на канал.\n"
@@ -268,7 +268,7 @@ async def _section_screen(callback, code, section_key, body, keyboard, photo=Non
     photo_path = os.path.join(BASE_DIR, photo or SUBJECT_PHOTOS.get(code, "adasan.jpg"))
     if not os.path.exists(photo_path):
         photo_path = LOGO
-    await bot.send_photo(chat_id=callback.message.chat.id, photo=FSInputFile(photo_path), caption=caption,
+    await bot.send_photo(chat_id=callback.message.chat.id, photo=festive_photo(photo_path), caption=caption,
                          parse_mode="HTML", reply_markup=keyboard)
     await _safe_delete(callback.message)
     await callback.answer()
@@ -294,7 +294,7 @@ async def books_handler(callback: types.CallbackQuery):
     photo_path = os.path.join(BASE_DIR, SUBJECT_PHOTOS.get(code, "adasan.jpg"))
     if not os.path.exists(photo_path):
         photo_path = LOGO
-    await bot.send_photo(chat_id=callback.message.chat.id, photo=FSInputFile(photo_path), caption=caption,
+    await bot.send_photo(chat_id=callback.message.chat.id, photo=festive_photo(photo_path), caption=caption,
                          parse_mode="HTML", reply_markup=lang_inline(code, uid))
     await _safe_delete(callback.message)
     await callback.answer()

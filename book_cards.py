@@ -3,12 +3,12 @@
 import os
 import re
 from aiogram import types
-from aiogram.types import FSInputFile
 from aiogram.types import InlineKeyboardButton
 from aiogram.types import InlineKeyboardMarkup
 
 from books import BOOKS_DB, _DYN_NAMES
 from core import BASE_DIR, CHANNEL, bot, logger
+from festive import photo as festive_photo
 from database import add_book_history, get_votes, record_book_open
 from keyboards import BOT_INFO, back_menu_row, menu_button, subject_inline
 from search_engine import search_books_multilingual
@@ -41,7 +41,7 @@ async def send_subject_menu(chat_id, code, uid=None):
     photo_file = SUBJECT_PHOTOS.get(code)
     photo_path = os.path.join(BASE_DIR, photo_file) if photo_file else None
     if photo_path and os.path.exists(photo_path):
-        await bot.send_photo(chat_id=chat_id, photo=FSInputFile(photo_path), caption=caption,
+        await bot.send_photo(chat_id=chat_id, photo=festive_photo(photo_path), caption=caption,
                              parse_mode="HTML", reply_markup=subject_inline(code, lang))
     else:
         await bot.send_message(chat_id=chat_id, text=caption, parse_mode="HTML",

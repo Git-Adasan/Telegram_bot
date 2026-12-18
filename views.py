@@ -9,6 +9,7 @@ from aiogram.types import InlineKeyboardMarkup
 
 from books import BOOKS_DB, find_book_by_url
 from core import API_HASH, API_ID, BASE_DIR, CHANNEL, TELETHON_READY, _telethon_lock, logger
+from festive import festive_png
 from database import _mid_from_url, count_book_opens, get_favorites, get_top_books, get_votes, kz_today
 from series import series_info
 from keyboards import menu_button
@@ -186,12 +187,12 @@ async def cache_popular_book_covers(entries):
 def render_top_image(entries, total_opens=None):
     """Premium PNG через Pillow; никаких ИИ API или внешней генерации."""
     from stats_render.premium import render_top_image as _render
-    return _render(entries, get_total_book_opens() if total_opens is None else total_opens, get_total_books())
+    return festive_png(_render(entries, get_total_book_opens() if total_opens is None else total_opens, get_total_books()))
 
 def render_favorites_image(entries):
     """Личная карточка избранного — только названия, без обложек книг."""
     from stats_render.premium import render_favorites_image as _render
-    return _render(entries)
+    return festive_png(_render(entries))
 
 # Кэш готовой картинки: действует, пока не сменилась неделя (popular_week).
 _popular_cache = {"week": None, "file_id": None, "keyboard": None, "caption": ""}

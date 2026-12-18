@@ -17,3 +17,4 @@ __pycache__/
 *.py[cod]
 *_image_originals_backup*/
 *_backup*/
+festive_cache/

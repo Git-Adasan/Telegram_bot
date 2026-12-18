@@ -19,6 +19,7 @@ from book_cards import _vol_label, search_book_groups, send_book_card
 from books import BOOKS_DB
 from buttons import LABELS, is_button
 from core import ADMIN_ID, bot, dp, logger
+from festive import festive_png
 from database import get_total_users, get_user_profile, is_banned
 from keyboards import BOT_INFO, menu_button
 from series import _plain_name
@@ -128,6 +129,7 @@ async def _send_profile_card(chat_id, user):
         from stats_render.profile_card import render as render_profile
         avatar = await _user_avatar(uid)
         png = await asyncio.to_thread(render_profile, _profile_card_data(uid, user, avatar))
+        png = await asyncio.to_thread(festive_png, png)
         await bot.send_photo(chat_id, types.BufferedInputFile(png, filename="profile.png"),
                              caption=f"👤 <b>{esc(user.full_name)}</b>", parse_mode="HTML",
                              reply_markup=keyboard)
